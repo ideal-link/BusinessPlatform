@@ -85,14 +85,21 @@ export function attachOvertime(db, clock = () => new Date(), tenantId = 'demo') 
   async function staff(code, department) {
     return db.insert(STAFF, { name: code, department }, { context });
   }
-  async function draft(code, employee, items, tx) {
+  async function draft(code, employee, items, tx, producer = {}) {
     return run(tx, async (options) => {
       check(items.length > 0 && items.length <= 100, 'BAD_LINE_COUNT');
       const [person] = await db.find(STAFF, { where: { id: employee }, limit: 1 }, options);
       check(person, 'UNKNOWN_EMPLOYEE');
       const head = await db.insert(
         DOC,
-        { name: code, employee, department: person.department, state: 'draft', revision: 0 },
+        {
+          name: code,
+          employee,
+          department: producer.producer_department ?? person.department,
+          state: 'draft',
+          revision: 0,
+          ...producer,
+        },
         options,
       );
       for (const [i, row] of items.entries()) {

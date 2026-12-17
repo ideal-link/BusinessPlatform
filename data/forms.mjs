@@ -1,6 +1,6 @@
 // Published server-side bindings. UI layout and control UUIDs are deliberately absent.
 import assert from 'node:assert/strict';
-import { DOC, LINE, MAIL, STAFF } from './catalog.mjs';
+import { DOC, LINE, MAIL, STAFF, SHIPPING, RECEIPT } from './catalog.mjs';
 import { normalize, plain } from './units.mjs';
 
 const view = (field, label) => ({ field, label });
@@ -32,6 +32,47 @@ export function bindings(extra = {}) {
     items: { object: LINE, via: 'request', fields: items },
   });
   return {
+    'shipping.create': {
+      object: SHIPPING,
+      version: 1,
+      role: 'supplier',
+      scope: 'tenant',
+      action: 'create',
+      head: {
+        number: edit('name'),
+        product: edit('goods'),
+        pieces: edit('pieces'),
+        internal: edit('memo', { optional: true }),
+      },
+    },
+    'shipping.amend': {
+      object: SHIPPING,
+      version: 1,
+      role: 'supplier',
+      scope: 'tenant',
+      action: 'patch',
+      head: {
+        number: view('name'),
+        product: edit('goods'),
+        pieces: edit('pieces'),
+        internal: edit('memo', { optional: true }),
+      },
+    },
+    'receipt.review': {
+      object: RECEIPT,
+      version: 1,
+      role: 'receiver',
+      scope: 'tenant',
+      action: 'read',
+      head: {
+        number: view('name'),
+        supplier: view('supplier'),
+        shippingNo: view('external_no'),
+        material: view('material'),
+        quantity: view('quantity'),
+        status: view('state'),
+      },
+    },
     'mail.register': {
       object: MAIL,
       version: 1,

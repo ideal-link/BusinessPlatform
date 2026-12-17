@@ -9,6 +9,10 @@ export const STAFF = 'gwy_employee',
   EVENT = 'gwy_outbox',
   RELEASE = 'gwy_form_release',
   MAIL = 'gwy_incoming',
+  SHIPPING = 'gwy_shipping',
+  RECEIPT = 'gwy_receipt',
+  POLICY = 'gwy_org_policy',
+  TRANSFER = 'gwy_transfer',
   AUDIT = 'gwy_form_revision';
 
 const text = (label, max = 80) => ({ type: 'text', label, max });
@@ -50,9 +54,38 @@ export function catalog(extra = {}) {
     assert.ok(typeof label === 'string' && label.trim(), 'INVALID_LABEL');
     mail.fields[code] = { ...text(label, 80), required: false };
   }
-  return {
+  const result = {
     ...core,
     [MAIL]: mail,
+    [SHIPPING]: object('供应商送货单', '每张送货单一行', {
+      name: key('送货单号'),
+      goods: text('货品'),
+      pieces: { type: 'integer', label: '送货件数' },
+      memo: { ...text('内部备注'), required: false },
+    }),
+    [RECEIPT]: object('项目收料单', '每个来源公司、来源单据一行', {
+      name: key('本地单号'),
+      supplier: text('供应商'),
+      external_no: text('送货单号'),
+      material: text('材料'),
+      quantity: { type: 'integer', label: '收料件数' },
+      state: text('状态'),
+    }),
+    [POLICY]: object('组织配置版本', '每次受信发布一行', {
+      name: key('版本号'),
+      version_no: { type: 'integer', label: '策略版本' },
+      body: { type: 'json', label: '组织、任职、职责及权限' },
+    }),
+    [TRANSFER]: object('企业交换凭证', '每个方向每个消息一行', {
+      name: { ...text('消息标识', 64), unique: true },
+      direction: text('方向'),
+      stream: text('来源单据摘要'),
+      sequence_no: { type: 'integer', label: '交换序号' },
+      packet: { type: 'json', label: '签名报文' },
+      ack: { type: 'json', label: '签名回执', required: false },
+      local_id: { ...text('本地记录'), required: false },
+      operator: { type: 'json', label: '操作时岗位' },
+    }),
     [RELEASE]: object('不可变表单发布包', '每个内容摘要一行', {
       name: { ...text('发布摘要', 64), unique: true },
       form_key: text('表单'),
@@ -71,9 +104,29 @@ export function catalog(extra = {}) {
       payload: { type: 'json', label: '写后快照' },
     }),
   };
+  for (const name of [DOC, MAIL, SHIPPING, RECEIPT]) {
+    const current = result[name];
+    result[name] = {
+      ...current,
+      fields: {
+        ...current.fields,
+        producer_department: { ...text('产生部门'), required: false },
+        producer_post: { ...text('产生岗位'), required: false },
+        producer_user: { ...text('产生人员'), required: false },
+      },
+    };
+  }
+  return result;
 }
 
 const indexes = {
+  [TRANSFER]: [
+    {
+      name: 'ux_transfer_stream',
+      fields: ['organization_id', 'direction', 'stream', 'sequence_no'],
+      unique: 'global',
+    },
+  ],
   [LINE]: [{ name: 'ix_lines_request', fields: ['organization_id', 'request', 'name', 'id'] }],
   [EVENT]: [{ name: 'ix_outbox_pending', fields: ['organization_id', 'dispatch', 'name', 'id'] }],
   [AUDIT]: [
@@ -94,6 +147,14 @@ const indexes = {
     },
   ],
 };
+for (const name of [DOC, MAIL, SHIPPING, RECEIPT]) {
+  for (const column of ['producer_department', 'producer_post', 'producer_user']) {
+    (indexes[name] ??= []).push({
+      name: 'ix_' + name + '_' + column,
+      fields: ['organization_id', column, 'name', 'id'],
+    });
+  }
+}
 const fields = {
   text: (f, o) => Field.text(o),
   day: (f, o) => Field.date(o),
@@ -120,6 +181,13 @@ export function compileObjects(definitions) {
         unique: f.unique ?? false,
       });
     }
-    return ObjectSchema.parse({ name, label: d.label, fields: columns, indexes: indexes[name] });
+    return ObjectSchema.parse({
+      name,
+      label: d.label,
+      fields: columns,
+      indexes: indexes[name]?.filter((i) =>
+        i.fields.every((k) => ['id', 'organization_id'].includes(k) || Object.hasOwn(columns, k)),
+      ),
+    });
   });
 }

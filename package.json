@@ -15,7 +15,9 @@
     "bench:olap": "node bench/olap.mjs",
     "test:layer": "node --test test/*.test.mjs",
     "demo": "node examples/run.mjs",
-    "legacy:check": "node examples/inspect.mjs"
+    "legacy:check": "node examples/inspect.mjs",
+    "demo:org": "node examples/collaboration.mjs",
+    "test:org": "node --test test/organization.test.mjs"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",

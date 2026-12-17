@@ -30,6 +30,13 @@ export function normalize(field, value) {
     );
     return value.trim();
   }
+  if (field.type === 'integer') {
+    assert.ok(
+      Number.isSafeInteger(value) && value > 0 && value <= 1_000_000_000,
+      'INVALID_QUANTITY',
+    );
+    return value;
+  }
   if (field.type === 'day') {
     assert.ok(
       typeof value === 'string' &&
