@@ -1,0 +1,145 @@
+{
+  "cases": [
+    {
+      "name": "动态对象，时长规则复用与单位校验",
+      "result": 90
+    },
+    {
+      "name": "外勤登记与路途补录共用一条记录，拒绝越界改写",
+      "result": {
+        "minutes": 90,
+        "travel": 15
+      }
+    },
+    {
+      "name": "运行时新增可空字段，改标签名后旧记录可读可补录",
+      "result": {
+        "oldMinutes": 90,
+        "oldTravel": null
+      }
+    },
+    {
+      "name": "应用层拒绝原地换类型和无回填新增必填字段",
+      "result": true
+    },
+    {
+      "name": "按新版模型重开业务库后数值保持",
+      "result": [
+        [
+          90,
+          15
+        ],
+        [
+          90,
+          30
+        ]
+      ]
+    },
+    {
+      "name": "关联显示员工当前部门，申请单保留创建时部门",
+      "result": {
+        "current": "B",
+        "atSubmission": "A"
+      }
+    },
+    {
+      "name": "5月1日可见的四月数据，按部门分别聚合三域",
+      "result": [
+        {
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 180,
+          "salesCents": 10000000,
+          "payrollCents": 800000
+        },
+        {
+          "department": "B",
+          "period": "2026-04",
+          "minutes": null,
+          "salesCents": 2000000,
+          "payrollCents": 600000
+        }
+      ]
+    },
+    {
+      "name": "对照实验，直接连明细导致工时和销售各放大两倍",
+      "result": {
+        "minutes": 360,
+        "sales": 20000000
+      }
+    },
+    {
+      "name": "5月3日补录4月16日调岗，生效日归新部门",
+      "result": [
+        {
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120,
+          "salesCents": 10000000,
+          "payrollCents": 800000
+        },
+        {
+          "department": "B",
+          "period": "2026-04",
+          "minutes": 60,
+          "salesCents": 2000000,
+          "payrollCents": 600000
+        }
+      ]
+    },
+    {
+      "name": "5月7日更正后回算，工时改变，业绩和工资仍按单据归属",
+      "result": [
+        {
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120,
+          "salesCents": 10000000,
+          "payrollCents": 800000
+        },
+        {
+          "department": "B",
+          "period": "2026-04",
+          "minutes": 45,
+          "salesCents": 2000000,
+          "payrollCents": 600000
+        }
+      ]
+    },
+    {
+      "name": "最新数据已到，仍能还原原口径",
+      "result": true
+    },
+    {
+      "name": "撤销后排除工时并保留另外两域及历史报表",
+      "result": [
+        {
+          "department": "A",
+          "period": "2026-04",
+          "minutes": null,
+          "salesCents": 10000000,
+          "payrollCents": 800000
+        },
+        {
+          "department": "B",
+          "period": "2026-04",
+          "minutes": null,
+          "salesCents": 2000000,
+          "payrollCents": 600000
+        }
+      ]
+    },
+    {
+      "name": "归属缺失拒绝发布",
+      "result": true
+    },
+    {
+      "name": "冲突任职拒绝更新，保留上次有效快照",
+      "result": true
+    },
+    {
+      "name": "缺时间的旧事件可进当前快照，但禁止猜测历史可见时间",
+      "result": true
+    }
+  ]
+}

@@ -36,6 +36,13 @@ export async function openAnalytics(filename) {
         e.employee_id,
         digest,
       ]);
+      if (e.recorded_at != null) {
+        await con.run('INSERT INTO event_clock VALUES ($1,$2,$3::TIMESTAMPTZ)', [
+          e.tenant,
+          e.event_id,
+          e.recorded_at,
+        ]);
+      }
       for (const item of e.lines) {
         assert.ok(Number.isSafeInteger(item.minutes) && item.minutes > 0, 'INVALID_PAYLOAD');
         await con.run('INSERT INTO versions VALUES ($1,$2,$3,$4::DATE,$5)', [
@@ -60,5 +67,5 @@ export async function openAnalytics(filename) {
     con.closeSync();
     instance.closeSync();
   };
-  return { apply, report, history, close };
+  return { apply, report, history, close, connection: con };
 }

@@ -24,3 +24,10 @@ SELECT tenant,department,strftime(work_day,'%Y-%m') AS period,
        SUM(minutes)::INTEGER AS minutes
 FROM current_overtime
 GROUP BY tenant,department,period;
+
+-- Legacy events without a source timestamp can still feed the snapshot view.
+-- As-of reports require a trusted source time and reject undated entries.
+CREATE TABLE IF NOT EXISTS event_clock (
+  tenant VARCHAR NOT NULL, event_id VARCHAR NOT NULL, known_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY(tenant,event_id)
+);

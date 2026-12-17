@@ -53,13 +53,21 @@ const orderedLines = (request) => ({
   limit: 101,
 });
 
-export async function openBusiness(filename) {
+export async function openEngine(filename, definitions = models) {
   const db = new ObjectQL();
   const driver = new SqliteWasmDriver({ filename, persist: 'on-write' });
   db.registerDriver(driver, true);
-  for (const model of models) db.registerObject(model);
+  for (const model of definitions) db.registerObject(model);
   await db.init();
   await db.syncSchemas();
+  return db;
+}
+
+export async function openBusiness(filename) {
+  return attachOvertime(await openEngine(filename));
+}
+
+export function attachOvertime(db, clock = () => new Date()) {
   // In the demo each command runs in an explicit transaction. An approval
   // changes the header last so the hook sees all final detail rows.
   db.registerHook('afterUpdate', async (ctx) => {
@@ -72,6 +80,7 @@ export async function openBusiness(filename) {
     check(items.length > 0 && items.length <= 100, 'BAD_LINE_COUNT');
     const event = {
       tenant: context.tenantId,
+      recorded_at: clock().toISOString(),
       event_id: head.name + '@' + head.revision,
       doc: head.name,
       revision: head.revision,
@@ -164,6 +173,7 @@ export async function openBusiness(filename) {
   }
   // Full replay is deliberate. Offset pagination is used with writes paused.
   async function replay(pageSize = 2) {
+    check(Number.isSafeInteger(pageSize) && pageSize > 0, 'INVALID_PAGE_SIZE');
     const out = [];
     for (let offset = 0; ; offset += pageSize) {
       const rows = await db.find(

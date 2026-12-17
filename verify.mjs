@@ -28,6 +28,7 @@ async function report(caseName, minutes) {
 try {
   app = await openBusiness(businessFile);
   analytics = await openAnalytics(analysisFile);
+  await assert.rejects(app.replay(0), /INVALID_PAGE_SIZE/);
   const a = await app.staff('EMP-A', 'A');
   const order = await app.draft('OT-A', a.id, [
     ['2026-04-12', 120],
