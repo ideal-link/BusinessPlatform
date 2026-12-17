@@ -1,0 +1,26 @@
+{
+  "tenant": "sample",
+  "source": "legacy_demo",
+  "array": "incoming_demo",
+  "rows": [
+    {
+      "dataSaveWay": "update",
+      "_id": "v2",
+      "original_data_id": "origin-a",
+      "preDataId": "v1",
+      "sys_linked_prev_data": "v1",
+      "tagDatas": [{ "code": "approval_note", "value": "交办公室办理" }]
+    },
+    {
+      "dataSaveWay": "generateOriginalData",
+      "_id": "v1",
+      "original_data_id": "origin-a",
+      "sys_linked_next_data": "v2",
+      "tagDatas": [
+        { "code": "doc_no", "value": "IN-1" },
+        { "code": "file_name", "value": "四月值班安排" }
+      ]
+    },
+    { "dataSaveWay": "undo", "tagDatas": [] }
+  ]
+}

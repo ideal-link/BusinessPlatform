@@ -11,21 +11,7 @@ const types = {
   day: (options) => Field.date(options),
   instant: (options) => Field.datetime(options),
 };
-export function minutes(value, unit) {
-  const factor = unit === 'h' ? 60 : unit === 'min' ? 1 : 0;
-  assert.ok(
-    typeof value === 'number' && Number.isFinite(value) && value > 0 && factor > 0,
-    'INVALID_UNIT',
-  );
-  const raw = value * factor;
-  assert.ok(
-    Math.abs(raw - Math.round(raw)) < 1e-8 &&
-      Number.isSafeInteger(Math.round(raw)) &&
-      Math.round(raw) > 0,
-    'INVALID_DURATION',
-  );
-  return Math.round(raw);
-}
+export { minutes } from '../data/units.mjs';
 
 export function compile(def) {
   assert.match(def.key, /^gwy_[a-z0-9_]+$/);

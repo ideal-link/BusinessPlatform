@@ -12,6 +12,12 @@ export async function openAnalytics(filename) {
     return (await con.runAndReadAll(sql, params)).getRowObjectsJson();
   }
   async function apply(e) {
+    // Keep the unversioned phase-one fixtures replayable. Do not guess a new contract.
+    if (e.contract !== undefined || e.source !== undefined) {
+      assert.equal(e.contract, 'overtime.snapshot.v1', 'UNSUPPORTED_CONTRACT');
+      assert.equal(e.source, 'gwy_overtime', 'UNKNOWN_EVENT_SOURCE');
+      assert.equal(e.event_id, e.doc + '@' + e.revision, 'INVALID_EVENT_ID');
+    }
     assert.ok(['approved', 'cancelled'].includes(e.state));
     assert.ok(Number.isSafeInteger(e.revision) && e.revision > 0 && e.lines.length > 0);
     const digest = createHash('sha256').update(JSON.stringify(e)).digest('hex');

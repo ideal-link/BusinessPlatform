@@ -1,44 +1,10 @@
 // Hand-authored ObjectStack metadata and business commands. No AI provider or CLI.
 import { ObjectQL } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { STAFF, DOC, LINE, EVENT, core, compileObjects } from './data/catalog.mjs';
+export { STAFF, DOC, LINE, EVENT };
+export const models = compileObjects(core);
 
-const obj = (name, label, fields) => ObjectSchema.parse({ name, label, fields });
-const text = (label, unique = false) => Field.text({ label, required: true, unique });
-const number = (label) => Field.number({ label, required: true });
-const lookup = (name, label) => Field.lookup(name, { label, required: true });
-export const STAFF = 'gwy_employee',
-  DOC = 'gwy_overtime',
-  LINE = 'gwy_overtime_line',
-  EVENT = 'gwy_outbox';
-export const models = [
-  obj(STAFF, '员工', { name: text('员工号', true), department: text('部门编码') }),
-  obj(DOC, '加班申请', {
-    name: text('单号', true),
-    employee: lookup(STAFF, '员工'),
-    department: text('申请时部门快照'),
-    state: Field.select(
-      ['draft', 'pending', 'approved', 'cancelled'].map((value) => ({ value, label: value })),
-      { label: '状态', required: true },
-    ),
-    revision: number('业务版本'),
-  }),
-  obj(LINE, '加班明细', {
-    name: text('明细号', true),
-    request: lookup(DOC, '申请单'),
-    work_day: Field.date({ label: '工作日', required: true }),
-    requested_minutes: number('申请分钟'),
-    approved_minutes: number('核定分钟'),
-  }),
-  obj(EVENT, '待投递事件', {
-    name: text('事件标识', true),
-    request: lookup(DOC, '申请单'),
-    revision: number('业务版本'),
-    body: Field.textarea({ label: '完整快照', required: true }),
-  }),
-];
-
-const context = { tenantId: 'demo' };
 const active = (state) => ['approved', 'cancelled'].includes(state);
 const check = (ok, msg) => {
   if (!ok) throw Error(msg);
@@ -67,7 +33,8 @@ export async function openBusiness(filename) {
   return attachOvertime(await openEngine(filename));
 }
 
-export function attachOvertime(db, clock = () => new Date()) {
+export function attachOvertime(db, clock = () => new Date(), tenantId = 'demo') {
+  const context = { tenantId };
   // In the demo each command runs in an explicit transaction. An approval
   // changes the header last so the hook sees all final detail rows.
   db.registerHook('afterUpdate', async (ctx) => {
@@ -80,6 +47,8 @@ export function attachOvertime(db, clock = () => new Date()) {
     check(items.length > 0 && items.length <= 100, 'BAD_LINE_COUNT');
     const event = {
       tenant: context.tenantId,
+      contract: 'overtime.snapshot.v1',
+      source: DOC,
       recorded_at: clock().toISOString(),
       event_id: head.name + '@' + head.revision,
       doc: head.name,
@@ -100,16 +69,24 @@ export function attachOvertime(db, clock = () => new Date()) {
         request: head.id,
         revision: head.revision,
         body: JSON.stringify(event),
+        dispatch: 'pending',
       },
       options,
     );
   });
-  const run = (fn) => db.transaction((ctx) => fn({ context: ctx }), context, { require: true });
+  // The form service owns the outer transaction, including the command receipt.
+  const run = (tx, fn) => {
+    if (tx) {
+      check(tx.context?.transaction && tx.context.tenantId === tenantId, 'BAD_TRANSACTION');
+      return fn(tx);
+    }
+    return db.transaction((ctx) => fn({ context: ctx }), context, { require: true });
+  };
   async function staff(code, department) {
     return db.insert(STAFF, { name: code, department }, { context });
   }
-  async function draft(code, employee, items) {
-    return run(async (options) => {
+  async function draft(code, employee, items, tx) {
+    return run(tx, async (options) => {
       check(items.length > 0 && items.length <= 100, 'BAD_LINE_COUNT');
       const [person] = await db.find(STAFF, { where: { id: employee }, limit: 1 }, options);
       check(person, 'UNKNOWN_EMPLOYEE');
@@ -140,8 +117,8 @@ export function attachOvertime(db, clock = () => new Date()) {
     correct: ['approved', 'approved'],
     cancel: ['approved', 'cancelled'],
   };
-  async function change(id, action, minutes, injectFailure = false) {
-    return run(async (options) => {
+  async function change(id, action, minutes, injectFailure = false, tx) {
+    return run(tx, async (options) => {
       const [head] = await db.find(DOC, { where: { id }, limit: 1 }, options);
       const [from, to] = transitions[action] ?? [];
       check(head && from && head.state === from, 'INVALID_TRANSITION');

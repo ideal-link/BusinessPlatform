@@ -1,18 +1,21 @@
 {
   "name": "objectstack-data-poc",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
-    "test": "node verify.mjs && node phase2/verify.mjs",
+    "test": "node verify.mjs && node phase2/verify.mjs && node --test test/*.test.mjs",
     "test:base": "node verify.mjs",
     "test:history": "node phase2/verify.mjs",
     "bench": "node bench/lists.mjs && node bench/olap.mjs",
     "bench:lists": "node bench/lists.mjs",
-    "bench:olap": "node bench/olap.mjs"
+    "bench:olap": "node bench/olap.mjs",
+    "test:layer": "node --test test/*.test.mjs",
+    "demo": "node examples/run.mjs",
+    "legacy:check": "node examples/inspect.mjs"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",
