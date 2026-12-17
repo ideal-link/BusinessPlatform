@@ -4,6 +4,10 @@
 
 先跑 `npm run demo` 看业务过程，再打开 [examples/run.mjs](../examples/run.mjs) 对照。页面层只需要关心发布定义、列表、详情和命令。所有示例使用 Node.js 模块接口，当前未发布 HTTP 服务。
 
+## 新增业务数组
+
+先明确数组责任位置和业务数元，再定义动作、可发生的变化和授权路径。参考[从组织地址找回一笔款项](operations.md)及[可执行的组织配置](../examples/payment-organization.mjs)。下文说明已有表单和报表的扩展方式。
+
 ## 1. 先选改动层次
 
 | 需求 | 首先修改 | 需要验证 |

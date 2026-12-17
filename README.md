@@ -1,9 +1,10 @@
 # 业务数据层 · ObjectStack
 
-这个仓库把“数元、标签、数组、岗位表单”落实为可执行的数据模型。**一个业务对象可以服务多张表单，一张表单可以在同一事务中处理主单和明细。** 数据进入经营报表的条件由业务动作决定。当前版本使用手写配置，不依赖 AI 生成服务。
+这个仓库用 ObjectStack 验证数组怎样落到企业、部门和岗位，以及管理者怎样沿原组织路径找回运营记录。**先看[一笔材料款的验收结果](evidence/payment.md)**。申请、核定、复核和登记实付分别留痕，始终只有一笔款项。运行示例不依赖表单设计器、AI 或银行接口。
 
 | 你要解决的问题 | 从这里开始 |
 | --- | --- |
+| 款项数组从定义、分配、写入到取数如何实现 | [P0 设计和接口](docs/operations.md) · [四岗办理演示](examples/payment.mjs) · [自动验证](test/operations.test.mjs) |
 | 组织职责如何下发数组，集团如何借用字段，跨企业如何签收单据 | [设计、接入与验收](docs/organization.md) · [三家企业示例](examples/collaboration.mjs) |
 | 原来的数组、数元、标签、表单工厂分别去了哪里 | [新旧设计逐项对照与迁移规则](docs/legacy-map.md) |
 | 哪些数据存到哪里，为什么要区分业务查询与经营分析 | [数据层设计、关系图与职责](docs/architecture.md) |
@@ -17,12 +18,14 @@
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
+npm run demo:payment
 npm run demo:org
 npm run demo
 npm run legacy:check
 npm test
 ```
 
+- `npm run demo:payment` 查看 10,000 元申请、9,600 元核定和实付的完整记录，验证项目转隶、换人、撤权和回查。用 `npm run test:p0` 运行专项测试并核对验收记录。
 - `npm run demo:org` 验证甲乙项目兼岗与交接、同集团申请数组和标签、独立供应商送货。收料统计从 12 件更正为 16 件，撤销后归零。用 `npm run test:org` 单独验证。
 - `npm run demo` 先登记收文再批示，复核时看到同一个标题。随后加班单核定为 120 分钟，更正为 135 分钟，撤销后汇总为空。调岗补录让原来 A 部门的 120 分钟变为 A 部门 90 分钟、B 部门 30 分钟，回查原版本仍能看到核定值。
 - `npm run legacy:check` 只读检查三条虚构输入。两条组成同一份收文的两个版本，一条仅引用，得到一条当前记录。
@@ -30,7 +33,9 @@ npm test
 
 ## 开发入口
 
-业务端从 [openDataLayer](data/service.mjs) 取得 `describe`、`list`、`read`、`execute`。启用组织配置后，服务端用认证身份和所选岗位匹配有效任职，按职责生成菜单、字段权限和数据范围。收文登记与批示展示了普通表单如何复用对象。加班展示了带明细、状态流转、事件和经营统计的业务。
+[openDataLayer](data/service.mjs) 在组织模式下提供 `arrayDirectory`、`operate`、`getMatter`、`listOperations` 和 `paymentTotals`。新业务可以先接入[组织数组和运营事件](docs/operations.md)。
+
+原有表单通过同一服务调用 `describe`、`list`、`read`、`execute`。启用组织配置后，服务端用认证身份和所选岗位匹配有效任职，按职责生成菜单、字段权限和数据范围。收文登记与批示展示了普通表单如何复用对象。加班展示了带明细、状态流转、事件和经营统计的业务。
 
 [对象目录](data/catalog.mjs) 管字段和引用，[表单绑定](data/forms.mjs) 管各入口可见、可写范围，[业务命令](business.mjs) 管核定与撤销，[事件消费](consume.mjs) 和 [报表](data/reporting.mjs) 管分析。页面无需各自实现数据同步。
 

@@ -17,7 +17,9 @@
     "demo": "node examples/run.mjs",
     "legacy:check": "node examples/inspect.mjs",
     "demo:org": "node examples/collaboration.mjs",
-    "test:org": "node --test test/organization.test.mjs"
+    "test:org": "node --test test/organization.test.mjs",
+    "demo:payment": "node examples/payment.mjs",
+    "test:p0": "node --test test/operations.test.mjs && node examples/payment.mjs --check"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",

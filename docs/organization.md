@@ -2,6 +2,8 @@
 
 [首页](../README.md) · [可运行示例](../examples/collaboration.mjs) · [组织配置](../examples/organization.mjs) · [验收测试](../test/organization.test.mjs)
 
+[款项 P0](operations.md) 使用独立的组织数组实例和岗位动作。下述收文、加班和跨企业交换示例延用表单授权路径。
+
 一套数组定义可以服务多个项目。岗位职责决定经办人用什么表单、能操作哪些数元。记录范围单独限制能看哪些项目的单据。集团内共享数组配置与独立公司之间收发单据使用不同的授权和存储路径。
 
 ## 先跑一遍
@@ -29,7 +31,7 @@ npm test
 | 集团、公司、部门、岗位 | [集团名录](../data/group.mjs) 和[组织配置](../data/organization.mjs)中的公司、部门树和岗位树 | 公司 ID 是业务身份，租户是存储边界。验证阶段两者一一对应，集团通过公司名录识别成员。上下级岗位关系本身不授予业务权限 |
 | 人员与岗位关系 | `people`、`appointments`、`activePosts` | 人可兼岗。任职的开始时间包含在内，结束时间排除在外。每次操作只使用当前岗位。离岗后原会话无法继续读取或写入 |
 | 公司、部门、岗位、人员、岗位职责通用数组 | `orgArray(actor, key)` 支持 `company / department / post / user / duty` | 给表单提供只读引用，限当前任职、当前职责和上级部门。记录由服务端写入操作人快照 |
-| 部门职能、岗位职能、岗位职责 | `functions → postFunctions → duties`，可另加 `direct` 直授 | 部门职能声明资源，岗位职能连接岗位，职责从上级选择表单和管理能力。下级不能凭空增加权限。重复授予同岗位同表单会拒绝发布 |
+| 部门职能、岗位职能、岗位职责 | `functions → postFunctions → duties`，直授 `direct` 需指定来源职能 `source` | 部门职能声明资源，岗位职能连接岗位，职责从上级选择表单和管理能力。下级不能凭空增加权限。重复授予同岗位同表单会拒绝发布 |
 | 数组、数元、标签 | [ObjectStack 对象目录](../data/catalog.mjs)、[表单绑定](../data/forms.mjs)、`array / read / write` | 授权使用稳定字段键。如 `title` 对应登记表的 `subject`，`items.work_day` 属于明细。可写字段必须可读且表单本身允许输入 |
 | 岗位表单、字段授权、生产者授权 | `menu / describe` 提供当前配置，`scope` 独立限定行范围 | 业务入口共享同一套规则。查看表单不自动获得执行、导出、统计、发送和签收权 |
 | 发起人、操作人和多公司参与 | 当前行保存产生部门、岗位、用户，修订保存 `operator`，收料修订另存 `source.participants` | 首版记录原始经办人，后续修订各自保留操作者。参与公司仅用于来源追溯，不能据此访问对方数据库 |
@@ -75,6 +77,7 @@ const first = await app.read(actor, 'mail.review', row.id, 1);
 await app.close();
 ```
 
+- 直授配置需注明上级职能 ID。直授的表单、字段和动作不能超出来源范围。数据范围取相同范围，或从公司范围缩小。旧配置需在新版本中补齐来源。
 - `openDataLayer` 的 `organization` 由受信任的后台提供。第一次发布从 1 开始，`publishOrganization(next)` 校验后在事务中追加到 `gwy_org_policy`，成功后替换当前权限。重启传入同版本同内容或下一版本。已有组织库禁止省略组织配置降级。已有旧业务历史的库需先迁移，先在空目录验证。
 - 组织配置中 `employeeId` 引用本企业员工记录，支持加班单本人范围。岗位的部门决定提交时归属。员工主档不会因兼岗切换而被修改。
 - `scope` 支持 `self` 本人、`post` 本岗位、`department` 当前部门、`subtree` 当前部门及下级、`company` 本公司。此范围还要和表单已有的本人或部门限制取交集。发布时计算部门树，按生产者建立索引。列表先过滤再分页。

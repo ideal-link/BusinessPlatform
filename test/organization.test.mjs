@@ -55,6 +55,7 @@ test('组织权限贯穿表单、明细、历史、导出和统计，当前岗�
   policy.direct = [
     {
       post: 'head',
+      source: 'overview',
       ...grant(
         'mail.review',
         MAIL,
@@ -65,6 +66,14 @@ test('组织权限贯穿表单、明细、历史、导出和统计，当前岗�
       ),
     },
   ];
+  policy.functions.push({
+    id: 'overview',
+    name: '项目汇总',
+    department: 'hq',
+    grants: [
+      grant('mail.review', MAIL, 'subtree', ['name', 'title', 'opinion'], [], ['stats', 'export']),
+    ],
+  });
   const app = await env.start({ organization: policy });
   assert.deepEqual(
     app.activePosts(east).map((p) => p.id),

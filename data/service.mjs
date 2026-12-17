@@ -11,6 +11,8 @@ import { catalog, compileObjects, STAFF, DOC, EVENT, AUDIT, RELEASE } from './ca
 import { bindings, publishForms, decodeForm, project, projectForm } from './forms.mjs';
 import { POLICY, SHIPPING, RECEIPT } from './catalog.mjs';
 import { compileOrganization, producer, matches } from './organization.mjs';
+import { createOperations } from './operations/store.mjs';
+import { publishArrays } from './operations/arrays.mjs';
 import { createExchange } from './exchange.mjs';
 import { normalize, plain } from './units.mjs';
 
@@ -128,6 +130,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
       assert.equal(next.company, last.company.id, 'COMPANY_MISMATCH');
       if (boot && previous.version_no === next.version) {
         assert.equal(digest(last), digest(copy), 'POLICY_CONFLICT');
+        await publishArrays(db, one, tx, next.arrayRows, true);
         return next;
       }
     } else {
@@ -139,6 +142,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
       { name: String(next.version), version_no: next.version, body: JSON.stringify(copy) },
       tx,
     );
+    await publishArrays(db, one, tx, next.arrayRows);
     return next;
   }
   // Pin the complete field definitions once. New labels or organization extensions
@@ -436,6 +440,17 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
   return {
     ...(org
       ? {
+          ...createOperations({
+            db,
+            session,
+            queued,
+            transaction,
+            find,
+            one,
+            options,
+            clock,
+            digest,
+          }),
           activePosts: (actor) => org.activePosts(actor),
           directory: (actor) => session(actor).directory(),
           orgArray: (actor, key) => session(actor).reference(key),

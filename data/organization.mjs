@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { compileArrays } from './operations/arrays.mjs';
 import { plain } from './units.mjs';
 
 // Compile one trusted publication, never a client-supplied role or department.
@@ -203,9 +204,27 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     }
   }
   for (const grant of policy.direct ?? []) {
-    assert.ok(posts.has(grant.post), 'UNKNOWN_POST');
+    const post = posts.get(grant.post);
+    assert.ok(post, 'UNKNOWN_POST');
+    validate(grant, forms);
+    // Direct form grants must cite an upstream capability, just like duties.
+    const source = functions.get(grant.source);
+    const parent = source?.grants.find((g) => g.form === grant.form);
+    assert.ok(
+      parent &&
+        trees.get(source.department).includes(post.department) &&
+        (parent.scope === grant.scope || parent.scope === 'company') &&
+        ['read', 'write', 'actions'].every((k) => grant[k].every((x) => parent[k].includes(x))),
+      'DIRECT_GRANT_WIDENED',
+    );
     assign(grant.post, grant);
   }
+  const businessArrays = compileArrays(policy, {
+    depts,
+    posts,
+    allocations,
+    ancestorsByDepartment,
+  });
 
   function resolve(actor) {
     assert.ok(
@@ -280,6 +299,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       identity,
       powers,
       permission,
+      arrays: businessArrays.forPost(post.id),
       reference,
       menu: () => [...grants.keys()].map((key) => permission(key)?.form).filter(Boolean),
       directory: () => structuredClone({ ...identity, ancestors }),
@@ -294,7 +314,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       )
       .map((p) => ({ ...brief(p), department: brief(depts.get(p.department)) }));
   }
-  return { resolve, activePosts, company: company.id, version };
+  return { resolve, activePosts, company: company.id, version, arrayRows: businessArrays.rows };
 }
 
 export function producer(identity) {

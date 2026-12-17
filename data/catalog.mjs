@@ -2,6 +2,7 @@
 // Labels are presentation metadata. Never derive field or table names from a label.
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import assert from 'node:assert/strict';
+import { operationalModels, operationalIndexes } from './operations/models.mjs';
 
 export const STAFF = 'gwy_employee',
   DOC = 'gwy_overtime',
@@ -56,6 +57,7 @@ export function catalog(extra = {}) {
   }
   const result = {
     ...core,
+    ...operationalModels,
     [MAIL]: mail,
     [SHIPPING]: object('供应商送货单', '每张送货单一行', {
       name: key('送货单号'),
@@ -120,6 +122,7 @@ export function catalog(extra = {}) {
 }
 
 const indexes = {
+  ...operationalIndexes,
   [TRANSFER]: [
     {
       name: 'ux_transfer_stream',
