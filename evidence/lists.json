@@ -1,0 +1,151 @@
+{
+  "node": "v24.24.0",
+  "platform": "linux x64",
+  "logical_cpus": 9,
+  "warmup": 3,
+  "iterations": 21,
+  "recorded": "2026-12-17T01:22:59.468Z",
+  "driver": "@objectstack/driver-sqlite-wasm",
+  "cases": [
+    {
+      "rows": 100000,
+      "statement": "select `seq`, `minutes` from `gwy_activity` where `organization_id` = ? and `department` = ? order by `seq` desc, `id` desc limit ?",
+      "bindings": [
+        "demo",
+        "D01",
+        20
+      ],
+      "planBefore": [
+        "SCAN gwy_activity",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ],
+      "planAfter": [
+        "SEARCH gwy_activity USING INDEX idx_activity_dept_seq (organization_id=? AND department=?)"
+      ],
+      "before": {
+        "median_ms": 8.474,
+        "p95_ms": 9.122,
+        "samples_ms": [
+          9.122,
+          9.894,
+          8.796,
+          8.538,
+          9.076,
+          8.07,
+          8.445,
+          8.242,
+          8.315,
+          9.061,
+          8.903,
+          8.221,
+          8.394,
+          8.904,
+          8.89,
+          8.435,
+          8.675,
+          8.463,
+          8.367,
+          8.317,
+          8.474
+        ]
+      },
+      "after": {
+        "median_ms": 0.421,
+        "p95_ms": 0.605,
+        "samples_ms": [
+          0.628,
+          0.406,
+          0.383,
+          0.354,
+          0.334,
+          0.505,
+          0.4,
+          0.518,
+          0.337,
+          0.605,
+          0.483,
+          0.373,
+          0.383,
+          0.565,
+          0.429,
+          0.525,
+          0.421,
+          0.428,
+          0.481,
+          0.345,
+          0.319
+        ]
+      }
+    },
+    {
+      "rows": 1000000,
+      "statement": "select `seq`, `minutes` from `gwy_activity` where `organization_id` = ? and `department` = ? order by `seq` desc, `id` desc limit ?",
+      "bindings": [
+        "demo",
+        "D01",
+        20
+      ],
+      "planBefore": [
+        "SCAN gwy_activity",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ],
+      "planAfter": [
+        "SEARCH gwy_activity USING INDEX idx_activity_dept_seq (organization_id=? AND department=?)"
+      ],
+      "before": {
+        "median_ms": 83.839,
+        "p95_ms": 90.68,
+        "samples_ms": [
+          85.769,
+          90.68,
+          83.966,
+          86.374,
+          85.972,
+          86.561,
+          85.723,
+          83.114,
+          83.839,
+          87.612,
+          130.169,
+          82.509,
+          83.582,
+          83.313,
+          83.588,
+          82.171,
+          86.113,
+          79.664,
+          79.716,
+          80.206,
+          81.356
+        ]
+      },
+      "after": {
+        "median_ms": 0.386,
+        "p95_ms": 0.512,
+        "samples_ms": [
+          0.507,
+          0.376,
+          0.347,
+          0.361,
+          0.356,
+          0.386,
+          0.454,
+          0.322,
+          0.355,
+          0.386,
+          0.419,
+          0.365,
+          0.324,
+          0.361,
+          0.349,
+          0.391,
+          0.512,
+          0.554,
+          0.444,
+          0.421,
+          0.503
+        ]
+      }
+    }
+  ]
+}
