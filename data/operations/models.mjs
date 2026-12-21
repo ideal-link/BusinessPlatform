@@ -16,6 +16,7 @@ const index = (name, columns, unique = false) => ({
 });
 
 // The immutable address belongs to the matter. Each action has a separate operator path.
+const optional = (unit) => ({ ...unit, required: false });
 const address = {
   org_array_id: text('组织数组实例'),
   owner_company: text('归属公司'),
@@ -33,17 +34,18 @@ export const operationalModels = {
     definition: json('发布时数元及动作约束'),
     address: json('当时的组织地址'),
   }),
-  [ACTION]: object('运营事件', '每次成功业务动作一行', {
+  [ACTION]: object('运营事件', '每次独立岗位动作或单据办理一行', {
     name: key('请求标识'),
     fingerprint: text('命令摘要'),
     ...address,
+    matter_no: optional(address.matter_no),
     owner_path: text('归属部门路径', 4096),
     operator_path: text('操作部门路径', 4096),
     definition_key: text('数组定义'),
-    sequence_no: integer('事项内序号'),
+    sequence_no: optional(integer('事项内序号')),
     previous_event: { ...text('前序事件'), required: false },
     kind: text('动作'),
-    state: text('动作后状态'),
+    state: optional(text('动作后状态')),
     happened_at: text('服务器记录时间'),
     operator_department: text('操作部门'),
     operator_post: text('操作岗位'),
@@ -53,9 +55,9 @@ export const operationalModels = {
   [CHANGE]: object('数元变动', '每次实际发生变化的数元一行', {
     name: key('请求与数元'),
     org_array_id: text('组织数组实例'),
-    matter_no: text('事项号'),
+    matter_no: optional(address.matter_no),
     event_key: text('所属事件'),
-    sequence_no: integer('事项内序号'),
+    sequence_no: optional(integer('事项内序号')),
     unit_key: text('数元'),
     delta: json('原值和新值'),
   }),

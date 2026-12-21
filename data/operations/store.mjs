@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { plain } from '../units.mjs';
+import { only, factValues } from './facts.mjs';
+import { createQueries } from './query.mjs';
 import { identifier, instant } from '../organization.mjs';
 import { ARRAY, ACTION, CHANGE } from './models.mjs';
 
-const only = (obj, keys) => plain(obj) && Object.keys(obj).every((k) => keys.includes(k));
 function number(value) {
   assert.ok(
     typeof value === 'string' && /^[\p{L}\p{N}_-]{1,48}$/u.test(value),
@@ -44,9 +44,9 @@ function location(address) {
 }
 const publicResult = (row) => ({
   arrayId: row.org_array_id,
-  number: row.matter_no,
-  version: row.sequence_no,
-  state: row.state,
+  number: row.matter_no ?? null,
+  version: row.sequence_no ?? null,
+  state: row.state ?? null,
   eventId: row.name,
 });
 const activeFilter = {
@@ -70,6 +70,7 @@ export function createOperations({
   options,
   clock,
   digest,
+  tenant,
 }) {
   // Historical addresses are discoverable only for instances still readable today.
   async function directory(actor, policyVersion) {
@@ -99,13 +100,24 @@ export function createOperations({
         const fields = Object.fromEntries(
           Object.entries(spec.fields).filter(([key]) => grant.read.includes(key)),
         );
+        const active = version === identity.policy;
+        if (!active && !grant.read.length) continue;
         result.push({
           address: JSON.parse(row.address),
+          label: spec.label,
+          independent: !!grant.model.independent,
           fields,
-          actions:
-            version === identity.policy
-              ? Object.fromEntries(grant.actions.map((k) => [k, spec.actions[k]]))
-              : {},
+          writeFields: active
+            ? Object.fromEntries(grant.write.map((k) => [k, spec.fields[k]]))
+            : {},
+          actions: active
+            ? Object.fromEntries(
+                grant.actions.map((k) => {
+                  const rule = spec.actions[k];
+                  return [k, { ...rule, write: rule.write.filter((u) => grant.write.includes(u)) }];
+                }),
+              )
+            : {},
         });
       }
       after = rows.length === 100 ? rows.at(-1).name : null;
@@ -113,20 +125,78 @@ export function createOperations({
     return result;
   }
 
-  async function operate(actor, cmd) {
-    assert.ok(
-      only(cmd, ['arrayId', 'number', 'requestId', 'action', 'expectedVersion', 'values']),
-      'INVALID_OPERATION',
-    );
+  // This is the common write boundary. The optional projection never supplies
+  // identity, policy, timestamps, or permissions. A bare action needs no number.
+  async function append(tx, current, grant, cmd, fingerprint, now, address, changes, projection) {
+    const { identity } = current;
+    const { action, requestId } = cmd;
+    const { before, state } = projection ?? {};
+    const matter = projection
+      ? { org_array_id: grant.id, matter_no: cmd.number }
+      : { org_array_id: grant.id };
+    const version = projection ? { sequence_no: projection.sequence_no } : {};
+    const operator = {
+      company: identity.company,
+      departments: [...current.directory().ancestors].reverse().concat(identity.department),
+      post: identity.post,
+      user: identity.user,
+      duty: grant.duty,
+      appointment: current.reference('appointment')[0],
+      policy: identity.policy,
+    };
+    const event = {
+      ...matter,
+      ...location(address),
+      name: requestId,
+      fingerprint,
+      definition_key: grant.model.spec.key,
+      ...version,
+      ...(before ? { previous_event: before.last_event } : {}),
+      kind: action,
+      ...(state ? { state } : {}),
+      happened_at: now,
+      owner_path: departmentPath(address),
+      operator_path: departmentPath(operator),
+      operator_department: identity.department.id,
+      operator_post: identity.post.id,
+      operator_user: identity.user.id,
+      operator_info: JSON.stringify(operator),
+    };
+    await db.insert(ACTION, event, tx);
+    for (const [key, value] of Object.entries(changes)) {
+      await db.insert(
+        CHANGE,
+        {
+          ...matter,
+          name: requestId + '/' + key,
+          event_key: requestId,
+          ...version,
+          unit_key: key,
+          delta: JSON.stringify({ before: before?.[key] ?? null, after: value }),
+        },
+        tx,
+      );
+    }
+    return publicResult(event);
+  }
+
+  async function submit(actor, cmd, independent) {
+    const keys = ['arrayId', 'requestId', 'action', 'values'];
+    if (!independent) keys.push('number', 'expectedVersion');
+    assert.ok(only(cmd, keys), 'INVALID_OPERATION');
     const current = session(actor);
     const grant = allowed(current, cmd.arrayId);
     const { identity } = current;
     const { spec, transition } = grant.model;
+    assert.equal(!!grant.model.independent, independent, 'WRONG_RECORD_MODE');
     const { action, requestId, expectedVersion, values } = cmd;
     assert.ok(grant.actions.includes(action), 'ACTION_FORBIDDEN');
     identifier(requestId);
-    number(cmd.number);
-    assert.ok(Number.isSafeInteger(expectedVersion) && expectedVersion >= 0, 'INVALID_VERSION');
+    if (!independent) {
+      number(cmd.number);
+      assert.ok(Number.isSafeInteger(expectedVersion) && expectedVersion >= 0, 'INVALID_VERSION');
+    }
+    const input = independent ? factValues(grant, action, values) : null;
     const fingerprint = digest({ user: identity.user.id, post: identity.post.id, cmd });
     return transaction(async (tx) => {
       const prior = await one(ACTION, { name: requestId }, tx);
@@ -134,10 +204,12 @@ export function createOperations({
         assert.equal(prior.fingerprint, fingerprint, 'REQUEST_CONFLICT');
         return publicResult(prior);
       }
+      const now = clock().toISOString();
+      if (independent)
+        return append(tx, current, grant, cmd, fingerprint, now, grant.address, input);
       const matter = { org_array_id: grant.id, matter_no: cmd.number };
       const before = await one(spec.object, matter, tx);
       assert.equal(before?.sequence_no ?? 0, expectedVersion, 'STALE_MATTER');
-      const now = clock().toISOString();
       if (before) assert.ok(now >= before.last_at, 'CLOCK_REVERSED');
       const changes = transition(before, action, values, now);
       const address = before ? JSON.parse(before.owner_address) : grant.address;
@@ -152,53 +224,17 @@ export function createOperations({
           tx,
         );
 
-      const operator = {
-        company: identity.company,
-        departments: [...current.directory().ancestors].reverse().concat(identity.department),
-        post: identity.post,
-        user: identity.user,
-        duty: grant.duty,
-        policy: identity.policy,
-      };
-      const event = {
-        ...matter,
-        ...location(address),
-        name: requestId,
-        fingerprint,
-        definition_key: spec.key,
-        sequence_no,
-        ...(before ? { previous_event: before.last_event } : {}),
-        kind: action,
+      return append(tx, current, grant, cmd, fingerprint, now, address, changes, {
+        before,
         state,
-        happened_at: now,
-        owner_path: departmentPath(address),
-        operator_path: departmentPath(operator),
-        operator_department: identity.department.id,
-        operator_post: identity.post.id,
-        operator_user: identity.user.id,
-        operator_info: JSON.stringify(operator),
-      };
-      await db.insert(ACTION, event, tx);
-      for (const [key, value] of Object.entries(changes)) {
-        await db.insert(
-          CHANGE,
-          {
-            ...matter,
-            name: requestId + '/' + key,
-            event_key: requestId,
-            sequence_no,
-            unit_key: key,
-            delta: JSON.stringify({ before: before?.[key] ?? null, after: value }),
-          },
-          tx,
-        );
-      }
-      return publicResult(event);
+        sequence_no,
+      });
     });
   }
 
   async function getMatter(actor, arrayId, matterNo, version) {
     const grant = allowed(session(actor), arrayId);
+    assert.ok(!grant.model.independent, 'WRONG_RECORD_MODE');
     const matter = { org_array_id: arrayId, matter_no: number(matterNo) };
     const row = await one(grant.model.spec.object, matter, options);
     assert.ok(row, 'MATTER_NOT_FOUND');
@@ -242,6 +278,7 @@ export function createOperations({
       only(query, [
         'arrayId',
         'number',
+        'eventId',
         'from',
         'until',
         'limit',
@@ -262,7 +299,9 @@ export function createOperations({
         offset >= 0,
       'INVALID_PAGE',
     );
-    const where = { org_array_id: inScope(current.arrays, query.arrayId) };
+    const readable = new Map([...current.arrays].filter(([, g]) => g.read.length));
+    const where = { org_array_id: inScope(readable, query.arrayId) };
+    if (query.eventId !== undefined) where.name = identifier(query.eventId);
     if (query.number !== undefined) where.matter_no = number(query.number);
     for (const [key, field] of Object.entries(activeFilter)) {
       if (query[key] !== undefined) where[field] = identifier(query[key]);
@@ -281,7 +320,7 @@ export function createOperations({
     if (from || until)
       where.happened_at = { ...(from ? { $gte: from } : {}), ...(until ? { $lt: until } : {}) };
     const rows = await find(ACTION, where, options, {
-      orderBy: order(['happened_at', 'org_array_id', 'matter_no', 'sequence_no']),
+      orderBy: order(['happened_at', 'org_array_id', 'matter_no', 'sequence_no', 'name']),
       limit: limit + 1,
       offset,
     });
@@ -357,7 +396,9 @@ export function createOperations({
 
   return {
     arrayDirectory: queued(directory),
-    operate: queued(operate),
+    ...createQueries({ db, tenant, session, queued }),
+    operate: queued((actor, cmd) => submit(actor, cmd, false)),
+    recordFact: queued((actor, cmd) => submit(actor, cmd, true)),
     getMatter: queued(getMatter),
     listOperations: queued(events),
     paymentTotals: queued(totals),

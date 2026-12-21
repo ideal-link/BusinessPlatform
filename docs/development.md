@@ -2,9 +2,11 @@
 
 [首页](../README.md) · [新旧对照](legacy-map.md) · [数据层设计](architecture.md)
 
-先跑 `npm run demo` 看业务过程，再打开 [examples/run.mjs](../examples/run.mjs) 对照。页面层只需要关心发布定义、列表、详情和命令。所有示例使用 Node.js 模块接口，当前未发布 HTTP 服务。
+先跑 `npm run demo` 看业务过程，再打开 [examples/run.mjs](../examples/run.mjs) 对照。页面层只需要关心发布定义、列表、详情和命令。数据服务使用 Node.js 模块接口。本地试用页只供虚构样本演示。
 
 ## 新增业务数组
+
+先判断一次操作能否独立成立。若能，优先用[岗位独立记录和自由组合](facts.md)，声明数元、动作、授权后即可写入。管理者增加问题时，先修改查询方案。若后续动作需要校验前序状态或补正已有值，再增加专用命令。
 
 先明确数组责任位置和业务数元，再定义动作、可发生的变化和授权路径。参考[从组织地址找回一笔款项](operations.md)及[可执行的组织配置](../examples/payment-organization.mjs)。下文说明已有表单和报表的扩展方式。
 

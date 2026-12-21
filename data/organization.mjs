@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileArrays } from './operations/arrays.mjs';
+import { baseArrays } from './operations/base-arrays.mjs';
 import { plain } from './units.mjs';
 
 // Compile one trusted publication, never a client-supplied role or department.
@@ -237,12 +238,18 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     const now = clock().getTime(),
       post = posts.get(actor.postId),
       user = people.get(actor.userId);
-    assert.ok(
-      appointments.get(user.id + '/' + post.id)?.some((r) => r.start <= now && now < r.end),
-      'INACTIVE_POST',
-    );
+    const active = appointments
+      .get(user.id + '/' + post.id)
+      ?.find((r) => r.start <= now && now < r.end);
+    assert.ok(active, 'INACTIVE_POST');
+    const appointment = {
+      user: user.id,
+      post: post.id,
+      from: new Date(active.start).toISOString(),
+      until: Number.isFinite(active.end) ? new Date(active.end).toISOString() : null,
+    };
     const department = depts.get(post.department);
-    const { duties, grants, powers } = allocations.get(post.id);
+    const { duties: postDuties, grants, powers } = allocations.get(post.id);
     const group = registry?.groupOf(company.id);
     const identity = {
       ...(group ? { group } : {}),
@@ -250,7 +257,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       department: brief(department),
       post: brief(post),
       user: brief(user),
-      duties,
+      duties: postDuties,
       policy: version,
     };
     const principal = {
@@ -281,15 +288,28 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       form.recordScope = grant.scope;
       return { form, where, identity, principal, actions: grant.actions };
     }
-    // Read-only references in the active assignment. All five can be used as
-    // form defaults. The write path snapshots them without trusting form inputs.
+    // Scope base arrays to this appointment, its ancestry and assigned duties.
     const ancestors = ancestorsByDepartment.get(department.id);
-    const arrays = {
+    const assigned = identity.duties.map((d) => duties.get(d.id));
+    const pf = [...new Set(assigned.map((d) => postFunctions.get(d.parent)))];
+    const deps = [identity.department, ...ancestors];
+    const records = {
       company: [identity.company],
-      department: [identity.department, ...ancestors],
-      post: [identity.post],
       user: [identity.user],
+      department: deps.map((d) => ({ ...d, company: company.id, parent: depts.get(d.id).parent })),
+      post: [post],
+      appointment: [appointment],
+      duty: assigned,
+      function: [...new Set(pf.map((f) => functions.get(f.parent)))],
+      postFunction: pf,
+    };
+    const arrays = {
+      ...records,
+      department: deps,
+      post: [identity.post],
       duty: identity.duties,
+      function: records.function.map(brief),
+      postFunction: pf.map(brief),
     };
     function reference(key) {
       assert.ok(typeof key === 'string' && Object.hasOwn(arrays, key), 'UNKNOWN_ORG_ARRAY');
@@ -301,6 +321,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       permission,
       arrays: businessArrays.forPost(post.id),
       reference,
+      baseArrays: () => baseArrays(version, records),
       menu: () => [...grants.keys()].map((key) => permission(key)?.form).filter(Boolean),
       directory: () => structuredClone({ ...identity, ancestors }),
     };

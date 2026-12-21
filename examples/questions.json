@@ -1,0 +1,30 @@
+{
+  "groupBy": ["$ownerDepartment"],
+  "sources": [
+    {
+      "arrayIds": ["goods-A", "goods-B"],
+      "grain": "actions",
+      "where": [{ "field": "$action", "op": "eq", "value": "check" }],
+      "measures": { "pieces": { "op": "sum", "field": "quantity" } }
+    },
+    {
+      "arrayId": "work-A",
+      "grain": "actions",
+      "measures": { "minutes": { "op": "sum", "field": "duration" } }
+    },
+    {
+      "arrayId": "pay-A",
+      "grain": "current",
+      "measures": {
+        "requested": { "op": "sum", "field": "requested_cents" },
+        "approved": { "op": "sum", "field": "approved_cents" },
+        "paid": { "op": "sum", "field": "paid_cents" }
+      }
+    }
+  ],
+  "calculate": [
+    { "as": "reduction", "op": "sub", "left": "requested", "right": "approved" },
+    { "as": "minutes_per_piece", "op": "div", "left": "minutes", "right": "pieces" },
+    { "as": "scenario", "op": "scale", "left": "paid", "right": 0.9 }
+  ]
+}

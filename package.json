@@ -19,7 +19,10 @@
     "demo:org": "node examples/collaboration.mjs",
     "test:org": "node --test test/organization.test.mjs",
     "demo:payment": "node examples/payment.mjs",
-    "test:p0": "node --test test/operations.test.mjs && node examples/payment.mjs --check"
+    "demo:facts": "node examples/facts.mjs",
+    "explore": "node examples/explore.mjs",
+    "test:facts": "node --test test/facts.test.mjs && node examples/facts.mjs --check",
+    "test:p0": "node --test test/operations.test.mjs test/facts.test.mjs && node examples/payment.mjs --check && node examples/facts.mjs --check"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",

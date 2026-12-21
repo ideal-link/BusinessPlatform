@@ -442,6 +442,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
       ? {
           ...createOperations({
             db,
+            tenant,
             session,
             queued,
             transaction,
@@ -453,6 +454,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
           }),
           activePosts: (actor) => org.activePosts(actor),
           directory: (actor) => session(actor).directory(),
+          baseArrays: (actor) => session(actor).baseArrays(),
           orgArray: (actor, key) => session(actor).reference(key),
           menu: (actor) => session(actor).menu(),
           publishOrganization: queued(async (policy) => {

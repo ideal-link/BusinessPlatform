@@ -1,9 +1,12 @@
 # 业务数据层 · ObjectStack
 
-这个仓库用 ObjectStack 验证数组怎样落到企业、部门和岗位，以及管理者怎样沿原组织路径找回运营记录。**先看[一笔材料款的验收结果](evidence/payment.md)**。申请、核定、复核和登记实付分别留痕，始终只有一笔款项。运行示例不依赖表单设计器、AI 或银行接口。
+先让岗位留下可以追溯的记录，管理者以后再决定如何组合。本轮 [P0 补充验证](evidence/facts.md) 用同一套数据服务记录 6 次独立动作和 4 次款项办理。清点和用时可以先于业务单据产生。原有[一笔材料款](evidence/payment.md)继续执行审批和金额校验。
+
+**直接试用**　安装依赖后运行 `npm run explore`，打开终端给出的本地地址。勾选清点、投入和实付，换分组、只挑两条记录试算，再点击分组名追到原始动作。详见[操作步骤和数据架构](docs/facts.md)。
 
 | 你要解决的问题 | 从这里开始 |
 | --- | --- |
+| 如何在没有流程和单据时写入，怎样让管理者自己换问题 | [设计与验收](docs/facts.md) · [组织配置](examples/fact-organization.mjs) · [组合查询](examples/questions.json) · [自动验证](test/facts.test.mjs) |
 | 款项数组从定义、分配、写入到取数如何实现 | [P0 设计和接口](docs/operations.md) · [四岗办理演示](examples/payment.mjs) · [自动验证](test/operations.test.mjs) |
 | 组织职责如何下发数组，集团如何借用字段，跨企业如何签收单据 | [设计、接入与验收](docs/organization.md) · [三家企业示例](examples/collaboration.mjs) |
 | 原来的数组、数元、标签、表单工厂分别去了哪里 | [新旧设计逐项对照与迁移规则](docs/legacy-map.md) |
@@ -18,6 +21,7 @@
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
+npm run demo:facts
 npm run demo:payment
 npm run demo:org
 npm run demo
@@ -25,6 +29,7 @@ npm run legacy:check
 npm test
 ```
 
+- `npm run demo:facts` 查看独立清点、见证、投入时长和款项如何汇总。用 `npm run demo:facts -- --plan examples/questions.json` 执行自定义组合。
 - `npm run demo:payment` 查看 10,000 元申请、9,600 元核定和实付的完整记录，验证项目转隶、换人、撤权和回查。用 `npm run test:p0` 运行专项测试并核对验收记录。
 - `npm run demo:org` 验证甲乙项目兼岗与交接、同集团申请数组和标签、独立供应商送货。收料统计从 12 件更正为 16 件，撤销后归零。用 `npm run test:org` 单独验证。
 - `npm run demo` 先登记收文再批示，复核时看到同一个标题。随后加班单核定为 120 分钟，更正为 135 分钟，撤销后汇总为空。调岗补录让原来 A 部门的 120 分钟变为 A 部门 90 分钟、B 部门 30 分钟，回查原版本仍能看到核定值。
@@ -33,7 +38,7 @@ npm test
 
 ## 开发入口
 
-[openDataLayer](data/service.mjs) 在组织模式下提供 `arrayDirectory`、`operate`、`getMatter`、`listOperations` 和 `paymentTotals`。新业务可以先接入[组织数组和运营事件](docs/operations.md)。
+[openDataLayer](data/service.mjs) 在组织模式下用 `baseArrays` 和 `arrayDirectory` 找到组织、职责和可用数组。用 `recordFact` 记录[独立动作](docs/facts.md)，用 `operate` 办理[有状态的款项](docs/operations.md)。用 `queryRows` 选明细、`combine` 汇总计算、`listOperations` 回查原始动作。
 
 原有表单通过同一服务调用 `describe`、`list`、`read`、`execute`。启用组织配置后，服务端用认证身份和所选岗位匹配有效任职，按职责生成菜单、字段权限和数据范围。收文登记与批示展示了普通表单如何复用对象。加班展示了带明细、状态流转、事件和经营统计的业务。
 

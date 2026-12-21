@@ -30,7 +30,7 @@ npm test
 | --- | --- | --- |
 | 集团、公司、部门、岗位 | [集团名录](../data/group.mjs) 和[组织配置](../data/organization.mjs)中的公司、部门树和岗位树 | 公司 ID 是业务身份，租户是存储边界。验证阶段两者一一对应，集团通过公司名录识别成员。上下级岗位关系本身不授予业务权限 |
 | 人员与岗位关系 | `people`、`appointments`、`activePosts` | 人可兼岗。任职的开始时间包含在内，结束时间排除在外。每次操作只使用当前岗位。离岗后原会话无法继续读取或写入 |
-| 公司、部门、岗位、人员、岗位职责通用数组 | `orgArray(actor, key)` 支持 `company / department / post / user / duty` | 给表单提供只读引用，限当前任职、当前职责和上级部门。记录由服务端写入操作人快照 |
+| [八类基础数组](facts.md) | `baseArrays(actor)` 及 `orgArray(actor, key)` 支持 `company / department / post / user / appointment / function / postFunction / duty` | 给表单提供只读引用，限当前任职、当前职责和上级部门。记录由服务端写入操作人快照 |
 | 部门职能、岗位职能、岗位职责 | `functions → postFunctions → duties`，直授 `direct` 需指定来源职能 `source` | 部门职能声明资源，岗位职能连接岗位，职责从上级选择表单和管理能力。下级不能凭空增加权限。重复授予同岗位同表单会拒绝发布 |
 | 数组、数元、标签 | [ObjectStack 对象目录](../data/catalog.mjs)、[表单绑定](../data/forms.mjs)、`array / read / write` | 授权使用稳定字段键。如 `title` 对应登记表的 `subject`，`items.work_day` 属于明细。可写字段必须可读且表单本身允许输入 |
 | 岗位表单、字段授权、生产者授权 | `menu / describe` 提供当前配置，`scope` 独立限定行范围 | 业务入口共享同一套规则。查看表单不自动获得执行、导出、统计、发送和签收权 |

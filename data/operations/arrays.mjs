@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { ARRAY, definitions } from './models.mjs';
+import { distinct, registerFacts } from './facts.mjs';
 
 const ref = ({ id, name }) => ({ id, name });
-const unique = (list) => Array.isArray(list) && new Set(list).size === list.length;
-function narrow(grant, parent, spec) {
+function narrow(grant, parent, model) {
+  const { spec, independent } = model;
   assert.ok(
     plain(grant) &&
-      unique(grant.actions) &&
-      unique(grant.read) &&
-      grant.read.length > 0 &&
+      distinct(grant.actions) &&
+      distinct(grant.read) &&
+      (independent || grant.read.length > 0) &&
       (grant.enabled === undefined || typeof grant.enabled === 'boolean'),
     'INVALID_ARRAY_GRANT',
   );
@@ -18,15 +19,33 @@ function narrow(grant, parent, spec) {
       grant.read.every((k) => parent.read.includes(k)),
     'ARRAY_GRANT_WIDENED',
   );
+  // Existing payment policies derive writes from the state machine. New fact
+  // arrays require explicit, independent read/write lists at every level.
+  const available = [...new Set(grant.actions.flatMap((a) => spec.actions[a].write))];
+  const write = !independent && grant.write === undefined ? available : grant.write;
+  assert.ok(
+    distinct(write) && write.every((k) => parent.write.includes(k) && available.includes(k)),
+    'ARRAY_WRITE_WIDENED',
+  );
   for (const action of grant.actions) {
     const rule = spec.actions[action];
-    assert.ok(
-      [...rule.write, ...(rule.needs ?? [])].every((k) => grant.read.includes(k)),
-      'MISSING_ACTION_UNITS',
-    );
+    if (independent) {
+      assert.ok(
+        (rule.required ?? []).every((k) => write.includes(k)) &&
+          (!rule.write.length || rule.write.some((k) => write.includes(k))),
+        'MISSING_ACTION_UNITS',
+      );
+    } else {
+      assert.ok(
+        rule.write.every((k) => write.includes(k)) &&
+          [...rule.write, ...(rule.needs ?? [])].every((k) => grant.read.includes(k)),
+        'MISSING_ACTION_UNITS',
+      );
+    }
   }
   return {
     read: grant.read,
+    write,
     actions: grant.actions,
     enabled: parent.enabled && grant.enabled !== false,
   };
@@ -35,6 +54,7 @@ function narrow(grant, parent, spec) {
 // All levels must explicitly grant the same instance. A disabled ancestor disables
 // the branch, even if its child configurations have been retained for later use.
 export function compileArrays(policy, { depts, posts, allocations, ancestorsByDepartment }) {
+  const catalog = registerFacts(definitions, policy.factDefinitions);
   const rows = [],
     ids = new Set(),
     byPost = new Map();
@@ -52,7 +72,7 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
       'INVALID_ORG_ARRAY',
     );
     ids.add(id);
-    const model = definitions.get(definition);
+    const model = catalog.get(definition);
     assert.ok(
       model && plain(owner) && plain(departments) && plain(assignments),
       'INVALID_ORG_ARRAY',
@@ -60,8 +80,13 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
     const { spec } = model;
     const root = narrow(
       array.company,
-      { actions: Object.keys(spec.actions), read: Object.keys(spec.fields), enabled: true },
-      spec,
+      {
+        actions: Object.keys(spec.actions),
+        read: Object.keys(spec.fields),
+        write: Object.keys(spec.fields),
+        enabled: true,
+      },
+      model,
     );
     const levels = new Map();
     function level(key) {
@@ -70,7 +95,7 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
       assert.ok(dept && Object.hasOwn(departments, key), 'MISSING_ARRAY_PARENT');
       assert.ok(ancestorsByDepartment.get(key).length < 80, 'ARRAY_PATH_TOO_DEEP');
       const parent = dept.parent === undefined ? root : level(dept.parent);
-      const grant = narrow(departments[key], parent, spec);
+      const grant = narrow(departments[key], parent, model);
       levels.set(key, grant);
       return grant;
     }
@@ -104,7 +129,7 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
       const current = posts.get(key);
       const duty = allocations.get(key)?.duties.find((d) => d.id === role.duty);
       assert.ok(current && duty, 'INVALID_ARRAY_DUTY');
-      const grant = narrow(role, level(current.department), spec);
+      const grant = narrow(role, level(current.department), model);
       if (!grant.enabled) continue;
       if (!byPost.has(key)) byPost.set(key, new Map());
       byPost.get(key).set(id, { ...grant, id, model, address, duty });
