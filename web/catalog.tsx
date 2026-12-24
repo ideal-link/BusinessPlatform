@@ -1,7 +1,18 @@
+import { BaseRights } from './registry.tsx'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Plus, Pencil, ShieldCheck, ArrowRight, Save, Trash2, Info, Blocks } from 'lucide-react'
-import { useApp, Title, Modal, Actions, uid, stateCopy, Select, readWrite, unitName } from './shared.tsx'
+import {
+  useApp,
+  Title,
+  Modal,
+  Actions,
+  uid,
+  stateCopy,
+  Select,
+  readWrite,
+  unitName,
+} from './shared.tsx'
 import { assigned, blank, bind, definition, grant, path, updateDefinition } from '../src/model.ts'
 import type { Definition, Unit, Grant } from '@ideal-link/database'
 type Field = {
@@ -26,6 +37,10 @@ const types: [string, string][] = [
   ['day', '日期'],
   ['minutes', '时长'],
   ['choice', '单选'],
+  ['ref:user', '人员引用'],
+  ['ref:post', '岗位引用'],
+  ['ref:department', '部门引用'],
+  ['ref:company', '企业引用'],
 ]
 function Editor({
   original,
@@ -45,7 +60,7 @@ function Editor({
       ? Object.entries(original.fields).map(([key, f]) => ({
           key,
           label: f.label,
-          kind: f.allowed ? 'choice' : f.type,
+          kind: f.target ? 'ref:' + f.target : f.allowed ? 'choice' : f.type,
           detail: f.allowed?.join('，') ?? f.unit ?? String(f.max ?? ''),
           required: original.actions.submit.required!.includes(key),
           retired: !!f.retired,
@@ -70,8 +85,9 @@ function Editor({
     for (const r of rows) {
       const common = { label: r.label.trim(), ...(r.retired ? { retired: true } : {}) }
       if (r.kind === 'integer' && !r.detail.trim()) return message('请为正整数填写单位')
-      const f: Unit =
-        r.kind === 'choice'
+      const f: Unit = r.kind.startsWith('ref:')
+        ? { ...common, type: 'text', max: 48, target: r.kind.slice(4) as Unit['target'] }
+        : r.kind === 'choice'
           ? {
               ...common,
               type: 'text',
@@ -164,7 +180,9 @@ function Editor({
                     label={'数元类型' + i}
                     disabled={locked}
                   />
-                  {['day', 'minutes'].includes(r.kind) ? (
+                  {r.kind.startsWith('ref:') ? (
+                    <small>按授权选择</small>
+                  ) : ['day', 'minutes'].includes(r.kind) ? (
                     <small>{r.kind === 'day' ? '年 / 月 / 日' : '分钟'}</small>
                   ) : (
                     <input
@@ -255,6 +273,7 @@ export function Catalog() {
   }
   return (
     <>
+      {mode.startsWith('base:') && <BaseRights initial={mode.slice(5)} close={close} />}
       <Title title="数组与数元" sub="定义相关的业务数据，再将同一套定义分配到不同岗位。">
         <button className="primary" onClick={() => setMode('new')}>
           <Plus />
@@ -267,10 +286,24 @@ export function Catalog() {
             数组目录 <small>{o.factDefinitions.length}</small>
           </h3>
           {o.factDefinitions.map((s) => (
-            <button key={s.key} className={s.key === sel ? 'selected' : ''} onClick={() => pick(s.key)}>
+            <button
+              key={s.key}
+              className={s.key === sel ? 'selected' : ''}
+              onClick={() => pick(s.key)}
+            >
               <Blocks />
               {s.label}
               <small>V{s.version}</small>
+            </button>
+          ))}
+          <h3>
+            组织基础数组 <small>5</small>
+          </h3>
+          {view.definitions!.slice(0, 5).map((d) => (
+            <button key={d.key} onClick={() => setMode('base:' + d.key)}>
+              <ShieldCheck />
+              {d.label}
+              <small>系统</small>
             </button>
           ))}
         </section>
@@ -303,7 +336,11 @@ export function Catalog() {
                       <td>{unitName(u)}</td>
                       <td>{u.allowed?.join('、') ?? u.unit ?? (u.max ? u.max + ' 字' : '日期')}</td>
                       <td>
-                        {u.retired ? '—' : spec.actions.submit.required?.includes(key) ? '必填' : '选填'}
+                        {u.retired
+                          ? '—'
+                          : spec.actions.submit.required?.includes(key)
+                            ? '必填'
+                            : '选填'}
                       </td>
                       <td>
                         <span className={'tag ' + (u.retired ? 'gray' : 'green')}>
@@ -391,6 +428,7 @@ export function Grants() {
   const a = o.arrays.find((a) => a.id === arr)!,
     s = o.factDefinitions.find((s) => s.key === a.definition)!,
     p = o.posts.find((p) => p.id === post)!
+  const [base, setBase] = useState(false)
   const [draft, change] = useState<Grant>()
   const g = draft ?? a.posts[post] ?? blank()
   const deps = path(o, p.department)
@@ -427,7 +465,9 @@ export function Grants() {
   }
   return (
     <>
+      {base && <BaseRights initial="user" close={() => setBase(false)} />}
       <Title title="岗位授权" sub="选择数组实例，按组织路径逐级分配数元的读写权限。">
+        <button onClick={() => setBase(true)}>基础数组授权</button>
         <Select
           label="数组实例"
           value={arr}

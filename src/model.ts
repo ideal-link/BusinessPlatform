@@ -1,4 +1,11 @@
-import type { Organization, Binding, Definition, Grant, Client, Database } from '@ideal-link/database'
+import type {
+  Organization,
+  Binding,
+  Definition,
+  Grant,
+  Client,
+  Database,
+} from '@ideal-link/database'
 export type Org = Organization & { factDefinitions: Definition[] }
 export type Actor = {
   id: string
@@ -14,6 +21,9 @@ export type View = {
   version: number
   config?: Org
   arrays: Awaited<ReturnType<Client['arrayDirectory']>>
+  catalog: Awaited<ReturnType<Client['catalog']>>
+  references: Record<string, { id: string; name: string }[]>
+  definitions?: ReturnType<Database['organization']['definitions']>
 }
 export type Preview = Awaited<ReturnType<Database['previewOrganization']>>
 export type Trace = { method: string; args: unknown; result: unknown; ms: number }

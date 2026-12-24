@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openPlatform } from '../src/platform.ts'
@@ -62,34 +62,59 @@ test('独立项目从 SDK 取数，筛选和原始动作均遵循当前数元权
   assert.equal((await run(buyer, 'event', detail)).changes.note, undefined)
   for (const hidden of [{ where: [{ field: 'note', op: 'present' }] }, { group: 'note' }])
     await assert.rejects(run(buyer, 'report', { ...read, ...hidden }), /UNIT_READ_FORBIDDEN/)
-  await assert.rejects(run(buyer, 'history', { arrayId: goods, key: 'note' }), /UNIT_READ_FORBIDDEN/)
+  await assert.rejects(
+    run(buyer, 'history', { arrayId: goods, key: 'note' }),
+    /UNIT_READ_FORBIDDEN/,
+  )
   await assert.rejects(run(buyer, 'publish', {}), /ADMIN_REQUIRED/)
 })
 test('新建部门、岗位与数组，任职后能独立录入，换人不改历史，暂停上级后撤权', async (t) => {
   const { run, draft } = await fixture(t)
+  const create = {
+    expectedVersion: 1,
+    requestId: 'new_team',
+    reason: '采购组成立',
+    changes: [
+      { op: 'department', id: 'team', name: '采购组', parent: 'project' },
+      { op: 'post', id: 'pur', name: '采购员', department: 'team' },
+    ],
+  }
+  await run(admin, 'orgExecute', create)
   const p = await draft()
-  p.departments.push({ id: 'team', name: '采购组', parent: 'project' })
-  p.posts.push({ id: 'pur', name: '采购员', department: 'team' })
-  const s = definition('samples', '样品', { pieces: { label: '件数', type: 'integer', unit: '件' } }, [
-    'pieces',
-  ])
+  const s = definition(
+    'samples',
+    '样品',
+    { pieces: { label: '件数', type: 'integer', unit: '件' } },
+    ['pieces'],
+  )
   p.factDefinitions.push(s)
   const a = bind(p, s, 'sample_a', 'pur', '样品记录')
   a.posts.manager = grant(['pieces'], [])
   p.arrays.push(a)
   const input = { ...cmd, arrayId: 'sample_a', values: { pieces: 9 } }
   await assert.rejects(run('lin/pur', 'record', input), /INACTIVE_POST/)
-  p.appointments.push({ post: 'pur', user: 'lin', from: '2020-01-01T00:00:00.000Z' })
+
   assert.equal((await run(admin, 'preview', p)).changes[0].definition, 'samples')
   await assert.rejects(run('lin/pur', 'record', input), /INACTIVE_POST/)
   await run(admin, 'publish', p)
+  await run(admin, 'orgExecute', {
+    expectedVersion: p.version,
+    requestId: 'pur_start',
+    reason: '兼任采购员',
+    changes: [{ op: 'appoint', user: 'lin', post: 'pur' }],
+  })
   await run('lin/pur', 'record', input)
   await assert.rejects(run(buyer, 'record', input), /ARRAY_FORBIDDEN/)
-  const q = await draft()
-  q.appointments.at(-1)!.until = new Date().toISOString()
-  q.appointments.push({ post: 'pur', user: 'chen', from: new Date().toISOString() })
-  q.departments.at(-1)!.name = '供应组'
-  await run(admin, 'publish', q)
+  await run(admin, 'orgExecute', {
+    expectedVersion: p.version + 1,
+    requestId: 'pur_next',
+    reason: '采购交接',
+    changes: [
+      { op: 'leave', post: 'pur', user: 'lin' },
+      { op: 'appoint', post: 'pur', user: 'chen' },
+      { op: 'rename', kind: 'department', id: 'team', name: '供应组' },
+    ],
+  })
   await assert.rejects(run('lin/pur', 'record', input), /INACTIVE_POST/)
   const detail = await run('chen/pur', 'event', { arrayId: 'sample_a', eventId: input.requestId })
   assert.equal(detail.operator.user.name, '林晓')
@@ -109,7 +134,10 @@ test('发布新版本不覆盖历史，限制改单位，旧请求重试幂等�
     quantity: { ...spec.fields.quantity, label: '实收数量' },
     code: { type: 'text' as const, label: '编号', max: 10 },
   }
-  updateDefinition(next, definition(spec.key, spec.label, fields, ['quantity', 'material', 'code'], 2))
+  updateDefinition(
+    next,
+    definition(spec.key, spec.label, fields, ['quantity', 'material', 'code'], 2),
+  )
   await run(admin, 'publish', next)
   await assert.rejects(run(admin, 'publish', next), /STALE_POLICY/)
   const wrong = await draft()
@@ -198,5 +226,64 @@ test('同一定义可用在两个岗位，分开存取；编辑定义不会恢�
       .writeFields.extra.label,
     '入库说明',
   )
-  await assert.rejects(run(manager, 'history', { arrayId: goods, key: 'extra' }), /UNIT_READ_FORBIDDEN/)
+  await assert.rejects(
+    run(manager, 'history', { arrayId: goods, key: 'extra' }),
+    /UNIT_READ_FORBIDDEN/,
+  )
+})
+
+test('组织命令独立鉴权、可预览和追溯，不能用数组配置绕过，重启只需 SDK 数据库', async (t) => {
+  const { run, dir, draft, restart } = await fixture(t)
+  const policy = await draft()
+  policy.people[0].name = '篡改'
+  for (const op of ['preview', 'publish'])
+    await assert.rejects(run(admin, op, policy), /ORG_COMMAND_REQUIRED/)
+  const c = {
+    requestId: 'hr_1',
+    expectedVersion: 1,
+    reason: '安排采购工作',
+    changes: [
+      { op: 'user', id: 'xiao', name: '小李' },
+      { op: 'appoint', user: 'xiao', post: 'buyer' },
+    ],
+  }
+  for (const op of ['orgPreview', 'orgExecute', 'orgHistory'])
+    await assert.rejects(run(buyer, op, c), /ADMIN_REQUIRED/)
+  assert.equal((await run(admin, 'orgPreview', c)).organizationChanges.length, 2)
+  await assert.rejects(run('xiao/buyer', 'state'), /INACTIVE_POST/)
+  assert.equal(await run(admin, 'orgExecute', c), 2)
+  await restart()
+  assert.equal(await run(admin, 'orgExecute', c), 2)
+  assert.equal((await run('xiao/buyer', 'report', read)).totals.rows[0].total, 20)
+  const log = await run(admin, 'orgHistory', { kind: 'user', id: 'xiao' })
+  assert.equal(log.rows.length, 1)
+  assert.equal(log.rows[0].operator.adminId, 'demo-admin')
+  assert.equal(log.rows[0].reason, c.reason)
+  assert.ok(!(await readdir(dir)).some((f) => f.endsWith('.json')))
+})
+test('按部门组合到货量和在岗任职，人员选择、查询和引用同步撤权', async (t) => {
+  const { run, draft } = await fixture(t)
+  const state = await run(manager, 'state')
+  assert.equal(state.references.user.length, 3)
+  assert.equal(state.actors.length, 1)
+  assert.equal((await run(manager, 'report', { arrayId: 'base:user' })).totals.rows[0].records, 3)
+  const q = { ...read, withPosts: true, where: [{ field: 'quantity', op: 'gt', value: 10 }] }
+  assert.deepEqual((await run(manager, 'report', q)).totals.rows, [
+    { $ownerDepartment: 'project', records: 1, total: 12, appointments: 3, per_post: 4 },
+  ])
+  const n = await draft()
+  n.baseAccess!.appointment!.company = { scope: 'none', read: [] }
+  n.baseAccess!.user!.departments = { project: { scope: 'self', read: ['name'] } }
+  await run(admin, 'publish', n)
+  await assert.rejects(run(manager, 'report', q), /ARRAY_FORBIDDEN/)
+  const narrowed = await run(manager, 'state')
+  assert.equal(narrowed.references.user, undefined)
+  assert.deepEqual(
+    (await run(manager, 'report', { arrayId: 'base:user' })).rows.rows.map((r: any) => r.name),
+    ['王建明'],
+  )
+  await assert.rejects(
+    run(manager, 'report', { arrayId: 'base:user', group: 'id' }),
+    /UNIT_READ_FORBIDDEN/,
+  )
 })

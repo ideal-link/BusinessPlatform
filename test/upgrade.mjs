@@ -1,0 +1,61 @@
+// Run against an installed checkout of the previous application, never a live data folder.
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { openPlatform } from '../src/platform.ts'
+
+test('SDK 0.4 组织与业务记录升级后可追溯，0.5 可独立重启', async (t) => {
+  assert.ok(process.argv[2], '请提供已安装依赖的 0.4 业务平台目录')
+  const previous = await import(pathToFileURL(resolve(process.argv[2], 'src/platform.ts')).href)
+  const dir = await mkdtemp(join(tmpdir(), 'gwy-upgrade-'))
+  let app = await previous.openPlatform(dir)
+  t.after(async () => {
+    await app.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const run = async (actor, op, input) => (await app.run({ actor, op, input })).value
+  const admin = (op, input) => run('admin', op, input)
+  const arrayId = 'arr_arrival'
+  const result = await run('lin/buyer', 'record', {
+    arrayId,
+    action: 'submit',
+    requestId: 'pre_upgrade',
+    definitionVersion: 1,
+    values: { material: '钢管', quantity: 7 },
+  })
+  const cfg = (await admin('state')).config
+  cfg.departments[0].name = '项目一部'
+  cfg.version++
+  await admin('publish', cfg)
+  await app.close()
+  assert.ok((await readdir(dir)).includes('organization.json'))
+  app = await openPlatform(dir)
+  assert.deepEqual((await admin('state')).config, cfg)
+  const change = {
+    requestId: 'move_1',
+    expectedVersion: 2,
+    reason: '项目部换岗',
+    changes: [
+      { op: 'user', id: 'lu', name: '陆可' },
+      { op: 'leave', user: 'lin', post: 'buyer' },
+      { op: 'appoint', user: 'lu', post: 'buyer' },
+    ],
+  }
+  assert.equal(await admin('orgExecute', change), 3)
+  await app.close()
+  assert.ok(!(await readdir(dir)).includes('organization.json'))
+  app = await openPlatform(dir)
+  assert.equal(await admin('orgExecute', change), 3)
+  await assert.rejects(run('lin/buyer', 'state'), /INACTIVE_POST/)
+  const action = await run('lu/buyer', 'event', { arrayId, eventId: result.eventId })
+  assert.equal(action.operator.user.name, '林晓')
+  assert.equal(action.address.departments.at(-1).name, '工程项目部')
+  const total = await run('lu/buyer', 'report', { arrayId, measure: 'quantity' })
+  assert.equal(total.totals.rows[0].total, 27)
+  assert.equal((await admin('state')).config.departments[0].name, '项目一部')
+  const { rows } = await admin('orgHistory', { kind: 'appointment' })
+  assert.equal(rows.filter((r) => r.requestId === 'move_1' && r.action !== 'import').length, 2)
+})

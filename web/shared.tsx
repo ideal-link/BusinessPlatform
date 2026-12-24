@@ -1,9 +1,15 @@
 import React, { createContext, useContext } from 'react'
 import { X, Check, ChevronDown, Inbox } from 'lucide-react'
 import type { View, Org } from '../src/model.ts'
-import type { Unit } from '@ideal-link/database'
+import type { Unit, OrgChange } from '@ideal-link/database'
 export const nav = ['组织架构', '数组与数元', '岗位授权', '岗位录入', '经营取数']
-export type Jump = { post?: string; array?: string; definition?: string; actor?: string; event?: string }
+export type Jump = {
+  post?: string
+  array?: string
+  definition?: string
+  actor?: string
+  event?: string
+}
 export const ctx = createContext<{
   view: View
   actor: string
@@ -11,6 +17,7 @@ export const ctx = createContext<{
   go: (page: number, jump?: Jump) => void
   api: <T>(op: string, input?: unknown) => Promise<T>
   message: (msg: string) => void
+  changeOrg: (changes: OrgChange[], title: string, done?: () => void) => Promise<void>
   publish: (draft: Org, title: string, done?: () => void) => Promise<void>
 }>(null!)
 export const useApp = () => useContext(ctx)
@@ -18,7 +25,9 @@ export function uid() {
   return 'u' + crypto.randomUUID().replaceAll('-', '').slice(0, 14)
 }
 export const unitName = (u: Unit) =>
-  ({ text: u.allowed ? '单选' : '文本', integer: '正整数', minutes: '时长', day: '日期' })[u.type]
+  u.target
+    ? { company: '企业引用', department: '部门引用', post: '岗位引用', user: '人员引用' }[u.target]
+    : { text: u.allowed ? '单选' : '文本', integer: '正整数', minutes: '时长', day: '日期' }[u.type]
 export function Modal({
   title,
   close,
@@ -37,7 +46,12 @@ export function Modal({
         if (e.target === e.currentTarget) close()
       }}
     >
-      <section className={'modal ' + (wide ? 'wide' : '')} role="dialog" aria-label={title} aria-modal>
+      <section
+        className={'modal ' + (wide ? 'wide' : '')}
+        role="dialog"
+        aria-label={title}
+        aria-modal
+      >
         <div className="row spread mh">
           <h2>{title}</h2>
           <button className="icon" aria-label="关闭" onClick={close}>

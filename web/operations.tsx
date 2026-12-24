@@ -1,3 +1,4 @@
+import { scopes } from './registry.tsx'
 import { useEffect, useState, useRef } from 'react'
 import type { FormEvent } from 'react'
 import type { Client, Receipt, Operation, Unit, Source } from '@ideal-link/database'
@@ -68,7 +69,9 @@ export function Workbench() {
       </Title>
       {!cur ? (
         <div className="panel">
-          <Empty text={who.name + ' · ' + who.post + ' 暂无可写数组，请切换身份或在岗位授权中分配。'} />
+          <Empty
+            text={who.name + ' · ' + who.post + ' 暂无可写数组，请切换身份或在岗位授权中分配。'}
+          />
         </div>
       ) : (
         <div className="two">
@@ -114,7 +117,9 @@ export function Workbench() {
                     <button
                       type="button"
                       className="link"
-                      onClick={() => go(4, { actor, array: receipt.arrayId, event: receipt.eventId })}
+                      onClick={() =>
+                        go(4, { actor, array: receipt.arrayId, event: receipt.eventId })
+                      }
                     >
                       查看本次记录
                       <ArrowRight />
@@ -129,7 +134,23 @@ export function Workbench() {
                         {f.label}
                         {required && <span className="required"> *</span>}
                         {!cur.fields[k] && <span className="tag amber">只写</span>}
-                        {f.allowed ? (
+                        {f.target ? (
+                          <select
+                            name={k}
+                            required={required}
+                            aria-label={'选择' + f.label}
+                            defaultValue=""
+                          >
+                            <option value="">
+                              {view.references[f.target]?.length ? '请选择' : '没有可引用的对象'}
+                            </option>
+                            {view.references[f.target]?.map((ref) => (
+                              <option key={ref.id} value={ref.id}>
+                                {ref.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : f.allowed ? (
                           <select required={required} name={k} defaultValue="">
                             <option value="">请选择</option>
                             {f.allowed.map((x) => (
@@ -143,7 +164,13 @@ export function Workbench() {
                             maxLength={f.max}
                             type={f.type === 'text' ? 'text' : f.type === 'day' ? 'date' : 'number'}
                             min={f.type === 'day' ? undefined : 1}
-                            max={f.type === 'day' ? undefined : f.type === 'minutes' ? 1440 : 1000000000}
+                            max={
+                              f.type === 'day'
+                                ? undefined
+                                : f.type === 'minutes'
+                                  ? 1440
+                                  : 1000000000
+                            }
                             placeholder={'请输入' + f.label + (f.unit ? '（' + f.unit + '）' : '')}
                           />
                         )}
@@ -170,9 +197,30 @@ export function Workbench() {
 type HistoryResult = Awaited<ReturnType<Client['unitHistory']>>
 export function ReportPage() {
   const { actor, view, jump, api, go } = useApp()
-  const arrs = view.arrays.filter((a) => Object.keys(a.fields).length > 0)
+  const [withPosts, togglePosts] = useState(false)
+  const arrs = view.catalog.filter((a) => Object.keys(a.fields).length > 0)
   const [picked, pick] = useState(jump.array ?? '')
-  const cur = arrs.find((a) => a.address.array.id === picked) ?? arrs[0]
+  const cur = arrs.find((a) => a.id === picked) ?? arrs[0]
+  const base = cur?.kind === 'base'
+  const link = (key: string, value: unknown) =>
+    view.references[key]?.find((r) => r.id === value)?.name ?? String(value)
+  const referenceFor = (key: string) => {
+    if (!cur || !key) return
+    if (!base) return cur.fields[key]?.target
+    if (key === 'parent')
+      return cur.id === 'base:postFunction'
+        ? 'function'
+        : cur.id === 'base:duty'
+          ? 'postFunction'
+          : cur.id.slice(5)
+    if (['company', 'department', 'post', 'user'].includes(key)) return key
+  }
+  const render = (k: string, v: unknown) => {
+    if (v == null) return '—'
+    if (base && (k === 'from' || k === 'until')) return date(String(v))
+    const target = referenceFor(k)
+    return target ? link(target, v) : String(v)
+  }
   const [report, set] = useState<Report>(),
     [offset, page] = useState(0)
   const [group, setGroup] = useState(''),
@@ -188,8 +236,14 @@ export function ReportPage() {
   const items = keys.map((k) => [k, cur.fields[k].label] as [string, string])
   const metrics = items.filter(([k]) => ['integer', 'minutes'].includes(cur.fields[k].type))
   const measure = metric ?? metrics[0]?.[0] ?? ''
-  const arrayId = cur?.address.array.id
-  const getName = (id: unknown) => view.actors.find((a) => a.userId === id)?.name ?? String(id)
+  const arrayId = cur?.id
+  const comparable =
+    !base && !!measure && !!arrs.find((a) => a.id === 'base:appointment')?.fields.department
+  const compare = withPosts && comparable
+  const target = referenceFor(field)
+  const candidates = target ? view.references[target] : undefined
+  const getName = (id: unknown) =>
+    view.references.user?.find((r) => r.id === id)?.name ?? '见记录追溯'
   const detailFor = async (eventId: string) => {
     const r = await api<Operation & { labels: Record<string, Unit> }>('event', {
       arrayId,
@@ -205,7 +259,7 @@ export function ReportPage() {
     if (cur) {
       set(undefined)
       fail(false)
-      api<Report>('report', { arrayId, group, measure, offset, where })
+      api<Report>('report', { arrayId, group, measure, offset, where, withPosts: compare })
         .then((r) => {
           if (live) set(r)
         })
@@ -216,7 +270,7 @@ export function ReportPage() {
     return () => {
       live = false
     }
-  }, [arrayId, group, measure, where, offset])
+  }, [arrayId, group, measure, where, offset, compare])
   function apply(e: FormEvent) {
     e.preventDefault()
     const absent = ['present', 'missing'].includes(op)
@@ -272,9 +326,10 @@ export function ReportPage() {
               数据来源
               <Select
                 label="数据来源"
-                items={arrs.map((a) => [a.address.array.id, a.address.array.name])}
+                items={arrs.map((a) => [a.id, (a.kind === 'base' ? '基础 · ' : '') + a.label])}
                 value={arrayId}
                 onChange={(k) => {
+                  togglePosts(false)
                   pick(k)
                   clear()
                   setMetric(undefined)
@@ -287,7 +342,10 @@ export function ReportPage() {
               <Select
                 label="统计指标"
                 value={measure}
-                items={[['', '记录数'], ...metrics.map(([k, l]) => [k, l + '合计'] as [string, string])]}
+                items={[
+                  ['', '记录数'],
+                  ...metrics.map(([k, l]) => [k, l + '合计'] as [string, string]),
+                ]}
                 onChange={setMetric}
               />
             </label>
@@ -295,18 +353,52 @@ export function ReportPage() {
               分组维度
               <Select
                 label="分组维度"
+                disabled={compare}
                 value={group}
                 items={[
-                  ['', '全部汇总'],
-                  ['$user', '经办人'],
-                  ['$day', '日期'],
-                  ['$definitionVersion', '定义版本'],
+                  ['', compare ? '责任部门' : '全部汇总'],
+                  ...(base
+                    ? []
+                    : ([
+                        ['$user', '经办人'],
+                        ['$day', '日期'],
+                        ['$definitionVersion', '定义版本'],
+                      ] as [string, string][])),
                   ...items,
                 ]}
                 onChange={setGroup}
               />
             </label>
           </div>
+          {base && (
+            <p className="tip">
+              基础数组 · {cur.scope && scopes[cur.scope]}　
+              {cur.id === 'base:appointment'
+                ? '每条代表一段当前有效的任职，兼岗按多条计算。'
+                : cur.id === 'base:user'
+                  ? '每人一条，兼岗不重复。'
+                  : '当前有效的组织数据。'}{' '}
+              仅可通过组织管理操作变更。
+            </p>
+          )}
+          {comparable && (
+            <div className="row controls">
+              <button
+                className={compare ? 'tint' : ''}
+                onClick={() => {
+                  togglePosts(!compare)
+                  setGroup('')
+                }}
+              >
+                {compare ? '返回单数组统计' : '按部门对照在岗任职数'}
+              </button>
+              {compare && (
+                <small>
+                  仅作对照。业务合计按责任部门统计，任职数按当前岗位授权范围统计，兼岗计多次。
+                </small>
+              )}
+            </div>
+          )}
           <form className="row controls filters" onSubmit={apply}>
             <Select
               label="筛选数元"
@@ -325,21 +417,38 @@ export function ReportPage() {
               items={[
                 ['eq', '等于'],
                 ['ne', '不等于'],
-                ['gt', '大于'],
-                ['lt', '小于'],
+                ...(target
+                  ? []
+                  : ([
+                      ['gt', '大于'],
+                      ['lt', '小于'],
+                    ] as [string, string][])),
                 ['present', '已填写'],
                 ['missing', '未采集'],
               ]}
               onChange={setOp}
             />
-            <input
-              aria-label="条件值"
-              disabled={!field || ['present', 'missing'].includes(op)}
-              required
-              placeholder="筛选值"
-              value={val}
-              onChange={(e) => value(e.target.value)}
-            />
+            {candidates ? (
+              <Select
+                label="条件值"
+                disabled={['present', 'missing'].includes(op)}
+                value={val}
+                items={[
+                  ['', '选择' + cur.fields[field].label],
+                  ...candidates.map((r) => [r.id, r.name] as [string, string]),
+                ]}
+                onChange={value}
+              />
+            ) : (
+              <input
+                aria-label="条件值"
+                disabled={!field || ['present', 'missing'].includes(op)}
+                required
+                placeholder="筛选值"
+                value={val}
+                onChange={(e) => value(e.target.value)}
+              />
+            )}
             <button className="primary">
               <Search />
               查询
@@ -364,18 +473,28 @@ export function ReportPage() {
                 {totals.map((r, i) => (
                   <div key={i}>
                     <span>
-                      {group
-                        ? group === '$user'
-                          ? getName(r[group])
-                          : String(r[group] ?? '未采集')
-                        : measure
-                          ? cur.fields[measure].label
-                          : '登记记录'}
+                      {compare
+                        ? link('department', r.$ownerDepartment)
+                        : group
+                          ? group === '$user'
+                            ? getName(r[group])
+                            : render(group, r[group])
+                          : measure
+                            ? cur.fields[measure].label
+                            : '登记记录'}
                     </span>
                     <b>
-                      {(measure ? r.total : r.records) ?? '—'} <small>{measure ? unit : '条'}</small>
+                      {(measure ? r.total : r.records) ?? '—'}{' '}
+                      <small>{measure ? unit : '条'}</small>
                     </b>
-                    {measure && <small>{r.records} 条记录</small>}
+                    {compare ? (
+                      <small>
+                        在岗任职 {r.appointments ?? '—'} 条 · 每条任职{' '}
+                        {r.per_post == null ? '—' : Number(r.per_post).toFixed(2)} {unit}
+                      </small>
+                    ) : (
+                      measure && <small>{r.records} 条记录</small>
+                    )}
                   </div>
                 ))}
                 {!totals.length && <p>暂无匹配记录</p>}
@@ -384,49 +503,75 @@ export function ReportPage() {
             </section>
             <section className="panel">
               <div className="tools row spread">
-                <h2>原始记录</h2>
+                <h2>{base ? '组织明细' : '原始记录'}</h2>
                 <small>第 {1 + offset / 15} 页</small>
               </div>
               <div className="scroll">
                 <table>
                   <thead>
                     <tr>
-                      <th>登记时间</th>
-                      <th>经办人</th>
+                      {!base && (
+                        <>
+                          <th>登记时间</th>
+                          <th>经办人</th>
+                        </>
+                      )}
                       {keys.map((k) => (
                         <th key={k}>
-                          <button
-                            className="link"
-                            onClick={() =>
-                              api<HistoryResult>('history', { arrayId, key: k })
-                                .then(show)
-                                .catch(() => {})
-                            }
-                          >
-                            {cur.fields[k].label}
-                            <History />
-                          </button>
+                          {base ? (
+                            cur.fields[k].label
+                          ) : (
+                            <button
+                              className="link"
+                              onClick={() =>
+                                api<HistoryResult>('history', { arrayId, key: k })
+                                  .then(show)
+                                  .catch(() => {})
+                              }
+                            >
+                              {cur.fields[k].label}
+                              <History />
+                            </button>
+                          )}
                         </th>
                       ))}
-                      <th>版本</th>
-                      <th>操作</th>
+                      {!base && (
+                        <>
+                          <th>版本</th>
+                          <th>操作</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {report.rows.rows.map((r) => (
-                      <tr key={r.$event} onClick={() => detailFor(r.$event)}>
-                        <td>{date(String(r.$at))}</td>
-                        <td>{getName(r.$user)}</td>
+                      <tr key={r.$event} onClick={base ? undefined : () => detailFor(r.$event)}>
+                        {!base && (
+                          <>
+                            <td>{date(String(r.$at))}</td>
+                            <td>{getName(r.$user)}</td>
+                          </>
+                        )}
                         {keys.map((k) => (
-                          <td key={k}>{r[k] ?? <small>未采集</small>}</td>
+                          <td key={k}>
+                            {r[k] == null ? (
+                              <small>{base ? '—' : '未采集'}</small>
+                            ) : (
+                              render(k, r[k])
+                            )}
+                          </td>
                         ))}
-                        <td>V{r.$definitionVersion}</td>
-                        <td>
-                          <button className="link">
-                            追溯
-                            <ChevronRight />
-                          </button>
-                        </td>
+                        {!base && (
+                          <>
+                            <td>V{r.$definitionVersion}</td>
+                            <td>
+                              <button className="link">
+                                追溯
+                                <ChevronRight />
+                              </button>
+                            </td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -437,7 +582,10 @@ export function ReportPage() {
                 <button disabled={!offset} onClick={() => page(offset - 15)}>
                   上一页
                 </button>
-                <button disabled={report.rows.next === null} onClick={() => page(report.rows.next!)}>
+                <button
+                  disabled={report.rows.next === null}
+                  onClick={() => page(report.rows.next!)}
+                >
                   下一页
                 </button>
               </footer>
@@ -462,7 +610,9 @@ export function ReportPage() {
             {Object.entries(event.changes).map(([k, d]) => (
               <div key={k} className="row spread">
                 <span>{event.labels?.[k]?.label ?? k}</span>
-                <b>{d.after}</b>
+                <b>
+                  {event.labels?.[k]?.target ? link(event.labels[k].target!, d.after) : d.after}
+                </b>
               </div>
             ))}
             <small>记录编号　{event.eventId}</small>

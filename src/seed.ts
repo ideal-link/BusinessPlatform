@@ -21,7 +21,11 @@ export function initial(): Org {
     ],
     posts: roster.map(([id, name, department]) => ({ id, name, department })),
     people: roster.map(([, , , id, name]) => ({ id, name })),
-    appointments: roster.map(([post, , , user]) => ({ post, user, from: '2025-01-01T00:00:00.000Z' })),
+    appointments: roster.map(([post, , , user]) => ({
+      post,
+      user,
+      from: '2025-01-01T00:00:00.000Z',
+    })),
     factDefinitions: [
       definition(
         'arrival',
@@ -77,6 +81,22 @@ export function initial(): Org {
     if (i === 3) a.posts.cashier = grant(keys, [])
     org.arrays.push(a)
   })
+  org.organizationManagers = ['hr']
+  org.baseAccess = {}
+  for (const [key, read] of Object.entries({
+    department: ['id', 'name', 'parent', 'company'],
+    post: ['id', 'name', 'department', 'parent'],
+    user: ['id', 'name'],
+    appointment: ['user', 'post', 'department', 'from', 'until'],
+  })) {
+    org.baseAccess[key as 'user' | 'department' | 'post' | 'appointment'] = {
+      posts: {
+        hr: { scope: 'company', read },
+        director: { scope: 'company', read },
+        manager: { scope: 'subtree', read },
+      },
+    }
+  }
   return org
 }
 export const seeds: { actor: string; arrayId: string; values: Command['values'] }[] = [

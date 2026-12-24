@@ -17,34 +17,28 @@ import {
   Table2,
   UserRoundX,
 } from 'lucide-react'
-import {
-  useApp,
-  Title,
-  Modal,
-  Select,
-  Actions,
-  uid,
-  stateCopy,
-  Avatar,
-  Empty,
-  readWrite,
-} from './shared.tsx'
+import { useApp, Title, Modal, Select, Actions, uid, Avatar, Empty, readWrite } from './shared.tsx'
 import { path, assigned } from '../src/model.ts'
+import type { OrgChange } from '@ideal-link/database'
+import { OrganizationLog, Personnel } from './registry.tsx'
 type Mode = 'department' | 'post' | 'assign' | 'rename'
 export function Organization() {
-  const { view, publish, message, go } = useApp()
+  const { view, changeOrg, message, go } = useApp()
   const o = view.config!
   const [selected, pick] = useState('buyer'),
     [mode, edit] = useState<Mode>(),
     [q, search] = useState(''),
     [scale, zoom] = useState(1),
     [list, setList] = useState(() => window.innerWidth <= 600)
+  const [extra, show] = useState<'log' | 'people'>()
   const post = o.posts.find((p) => p.id === selected)
   const current = post ?? o.departments.find((d) => d.id === selected) ?? o.company
   const dept = post?.department ?? (selected === o.company.id ? '' : selected)
   const [parent, setParent] = useState(''),
     [user, setUser] = useState('')
+  const [previous, replace] = useState('')
   const start = (m: Mode) => {
+    replace('')
     setParent(dept || (m === 'post' ? o.departments[0]?.id : '') || '')
     setUser('')
     edit(m)
@@ -65,35 +59,41 @@ export function Organization() {
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
-    const n = stateCopy(o),
-      text = String(data.get('name') ?? '').trim(),
+    const text = String(data.get('name') ?? '').trim(),
       id = uid()
     if (!text && !(mode === 'assign' && user)) return message('请填写名称')
+    const changes: OrgChange[] = []
     let target = selected
     if (mode === 'department') {
-      n.departments.push({ id, name: text, ...(parent ? { parent } : {}) })
-      for (const a of n.arrays)
-        a.departments[id] = structuredClone(parent ? a.departments[parent] : a.company)
+      changes.push({ op: 'department', id, name: text, ...(parent ? { parent } : {}) })
       target = id
     }
     if (mode === 'post') {
       if (!parent) return message('请先新建部门')
-      n.posts.push({ id, name: text, department: parent })
+      changes.push({ op: 'post', id, name: text, department: parent })
       target = id
     }
     if (mode === 'assign') {
-      if (!user) n.people.push({ id, name: text })
-      n.appointments.push({ post: selected, user: user || id, from: new Date().toISOString() })
+      if (previous) changes.push({ op: 'leave', user: previous, post: selected })
+      if (!user) changes.push({ op: 'user', id, name: text })
+      changes.push({ op: 'appoint', user: user || id, post: selected })
     }
-    if (mode === 'rename') {
-      const item = [n.company, ...n.departments, ...n.posts].find((x) => x.id === selected)!
-      item.name = text
-    }
+    if (mode === 'rename')
+      changes.push({
+        op: 'rename',
+        id: current.id,
+        kind: post ? 'post' : dept ? 'department' : 'company',
+        name: text,
+      })
     const who = o.people.find((p) => p.id === user)?.name ?? text
-    await publish(
-      n,
+    await changeOrg(
+      changes,
       mode === 'assign'
-        ? who + ' 任职 ' + current.name
+        ? who +
+            (previous
+              ? ' 接替 ' + o.people.find((u) => u.id === previous)?.name + ' 担任 '
+              : ' 任职 ') +
+            current.name
         : mode === 'rename'
           ? '更名为「' + text + '」'
           : '新增「' + text + '」',
@@ -105,10 +105,17 @@ export function Organization() {
     )
   }
   function leave(id: string) {
-    const n = stateCopy(o)
-    const a = n.appointments.find((x) => x.post === selected && x.user === id && !x.until)!
-    a.until = new Date().toISOString()
-    void publish(n, '解除 ' + o.people.find((u) => u.id === id)?.name + ' 的 ' + current.name + ' 任职')
+    void changeOrg(
+      [{ op: 'leave', user: id, post: selected }],
+      '解除 ' + o.people.find((u) => u.id === id)?.name + ' 的 ' + current.name + ' 任职',
+    )
+  }
+  function remove() {
+    void changeOrg(
+      [{ op: 'remove', kind: post ? 'post' : 'department', id: current.id }],
+      '移除「' + current.name + '」',
+      () => pick(o.company.id),
+    )
   }
   function branch(id: string) {
     const d = o.departments.find((d) => d.id === id)!
@@ -172,6 +179,8 @@ export function Organization() {
           ' 名在岗人员'
         }
       >
+        <button onClick={() => show('people')}>人员名册</button>
+        <button onClick={() => show('log')}>变更记录</button>
         <button onClick={() => start('department')}>
           <Plus />
           新增部门
@@ -196,7 +205,11 @@ export function Organization() {
             </div>
             <div className="search">
               <Search />
-              <input placeholder="搜索组织或人员" value={q} onChange={(e) => search(e.target.value)} />
+              <input
+                placeholder="搜索组织或人员"
+                value={q}
+                onChange={(e) => search(e.target.value)}
+              />
             </div>
           </div>
           {list ? (
@@ -370,10 +383,14 @@ export function Organization() {
           )}
         </section>
       </div>
+      {extra === 'log' && <OrganizationLog close={() => show(undefined)} />}
+      {extra === 'people' && <Personnel close={() => show(undefined)} />}
       {mode && (
         <Modal
           title={
-            { department: '新增部门', post: '新增岗位', assign: '安排任职', rename: '编辑名称' }[mode]
+            { department: '新增部门', post: '新增岗位', assign: '安排任职', rename: '编辑名称' }[
+              mode
+            ]
           }
           close={close}
         >
@@ -399,6 +416,27 @@ export function Organization() {
                       ),
                     ]}
                   />
+                </label>
+              )}
+              {mode === 'assign' && people(selected).length > 0 && (
+                <label>
+                  任职方式
+                  <Select
+                    label="任职方式"
+                    value={previous}
+                    onChange={replace}
+                    items={[
+                      ['', '新增任职，保留原任职人员'],
+                      ...people(selected).map(
+                        (a) => [a.userId, '接替' + a.name] as [string, string],
+                      ),
+                    ]}
+                  />
+                  {previous && (
+                    <small>
+                      确认后，原任职人立即离开此岗位。其他兼岗不受影响，历史记录保留原经办人。
+                    </small>
+                  )}
                 </label>
               )}
               {mode === 'assign' && (
@@ -430,6 +468,20 @@ export function Organization() {
                 </label>
               )}
             </div>
+            {mode === 'rename' && !!dept && (
+              <div className="pad">
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    close()
+                    remove()
+                  }}
+                >
+                  移除未使用的{post ? '岗位' : '部门'}
+                </button>
+              </div>
+            )}
             <Actions close={close} />
           </form>
         </Modal>

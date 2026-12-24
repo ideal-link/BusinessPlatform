@@ -21,7 +21,16 @@ import { Catalog, Grants } from './catalog.tsx'
 import { Workbench, ReportPage } from './operations.tsx'
 import './style.css'
 const icons = [Network, Blocks, ShieldCheck, ClipboardPlus, ChartNoAxesCombined]
+import type { OrganizationCommand, OrgChange } from '@ideal-link/database'
+import { uid } from './shared.tsx'
 const errors: Record<string, string> = {
+  ORG_IN_USE: '该对象已有任职、授权或业务引用，不能直接移除。',
+  INVALID_ORG_COMMAND: '请填写变更事由并检查组织信息',
+  INVALID_MANAGER: '组织管理员岗位需要先解除管理权限',
+  EMPTY_ORG_CHANGE: '当前内容没有变化',
+  INVALID_BASE_ACCESS: '基础数组权限设置不正确',
+  REFERENCE_FORBIDDEN: '引用超出当前岗位范围，请刷新后重新选择',
+  ORG_COMMAND_REQUIRED: '请用组织管理操作变更人员与任职',
   ARRAY_GRANT_WIDENED: '授权超过了上级的可用范围',
   ARRAY_WRITE_WIDENED: '写入权限超过了部门范围',
   MISSING_ACTION_UNITS: '部分岗位缺少必填数元的写入权，请先调整授权',
@@ -44,7 +53,13 @@ const errors: Record<string, string> = {
   INVALID_REQUEST: '请求无效，请检查输入',
   REQUEST_CONFLICT: '此提交编号已用于其他记录，请刷新页面核对',
 }
-type Change = { draft: Org; title: string; result: Preview; done?: () => void }
+type Change = {
+  draft?: Org
+  command?: OrganizationCommand
+  title: string
+  result: Preview
+  done?: () => void
+}
 function App() {
   const [page, setPage] = useState(0),
     [actor, setActor] = useState('admin'),
@@ -57,6 +72,7 @@ function App() {
     [toast, setToast] = useState(''),
     [menu, setMenu] = useState(false),
     [key, setKey] = useState(0)
+  const roster = useRef<View['actors']>([])
   const timer = useRef(0),
     seq = useRef(0)
   function message(s: string) {
@@ -86,9 +102,10 @@ function App() {
   async function go(p: number, j: Jump = {}) {
     const picked =
       j.actor ??
-      view?.actors.find((a) => a.postId === j.post)?.id ??
+      roster.current.find((a) => a.postId === j.post)?.id ??
       (actor !== 'admin' ? actor : p === 3 ? 'lin/buyer' : 'wang/manager')
-    const next = p < 3 ? 'admin' : (view?.actors.find((a) => a.id === picked)?.id ?? view?.actors[0]?.id)
+    const next =
+      p < 3 ? 'admin' : (roster.current.find((a) => a.id === picked)?.id ?? roster.current[0]?.id)
     if (!next) return message('请先给一个岗位安排任职人员')
     setNavigating(true)
     const current = ++seq.current
@@ -97,6 +114,7 @@ function App() {
     if (seq.current !== current) return
     setNavigating(false)
     if (!data) return
+    if (next === 'admin') roster.current = data.actors
     setActor(next)
     setView(data)
     setPage(p)
@@ -107,6 +125,11 @@ function App() {
   useEffect(() => {
     void go(0)
   }, [])
+  async function changeOrg(changes: OrgChange[], title: string, done?: () => void) {
+    const command = { changes, reason: title, requestId: uid(), expectedVersion: view!.version }
+    const result = await api<Preview>('orgPreview', command).catch(() => null)
+    if (result) setPreview({ command, title, result, done })
+  }
   async function publish(draft: Org, title: string, done?: () => void) {
     const result = await api<Preview>('preview', draft).catch(() => null)
     if (result) setPreview({ draft, title, result, done })
@@ -115,17 +138,14 @@ function App() {
     if (!preview || busy) return
     setBusy(true)
     try {
-      await api('publish', preview.draft)
-      setView({
-        ...view!,
-        config: preview.draft,
-        version: preview.draft.version,
-        company: preview.draft.company.name,
-        actors: (await api<View>('state')).actors,
-      })
+      if (preview.command) await api('orgExecute', preview.command)
+      else await api('publish', preview.draft)
+      const current = await api<View>('state')
+      roster.current = current.actors
+      setView(current)
       setPreview(undefined)
       preview.done?.()
-      message('已发布组织版本 V' + preview.draft.version)
+      message('已发布组织版本 V' + preview.result.version)
     } catch {
     } finally {
       setBusy(false)
@@ -140,7 +160,7 @@ function App() {
     )
   const Comp = [Organization, Catalog, Grants, Workbench, ReportPage][page]
   return (
-    <ctx.Provider value={{ view, actor, jump, go, api, message, publish }}>
+    <ctx.Provider value={{ view, actor, jump, go, api, message, publish, changeOrg }}>
       {menu && <div className="shade" onClick={() => setMenu(false)} />}
       <aside className={menu ? 'open' : ''}>
         <div className="brand">
@@ -179,7 +199,7 @@ function App() {
             Data SDK
           </span>
           <span className="status">
-            <i /> 已连接 · v0.4.0
+            <i /> 已连接 · v0.5.0
           </span>
         </button>
       </aside>
@@ -212,7 +232,7 @@ function App() {
                 disabled={navigating}
                 value={actor}
                 onChange={(actor) => go(page, { actor })}
-                items={view.actors.map((a) => [a.id, a.name + ' · ' + a.post])}
+                items={roster.current.map((a) => [a.id, a.name + ' · ' + a.post])}
               />
             )}
           </div>
@@ -226,12 +246,59 @@ function App() {
           <div className="pad">
             <h3>{preview.title}</h3>
             <p>
-              组织版本 V{view.version} → V{preview.draft.version}，立即按新权限生效。
+              组织版本 V{view.version} → V{preview.result.version}，立即按新权限生效。
             </p>
+            {preview.command && (
+              <div className="stack">
+                <label>
+                  变更事由
+                  <input
+                    maxLength={300}
+                    value={preview.command.reason}
+                    onChange={(e) =>
+                      setPreview({
+                        ...preview,
+                        command: { ...preview.command!, reason: e.target.value },
+                      })
+                    }
+                  />
+                </label>
+                {preview.result.organizationChanges.map((c) => (
+                  <div className="box" key={c.kind + c.id}>
+                    <b>
+                      {view.definitions?.find((d) => d.key === c.kind)?.label} ·{' '}
+                      {
+                        (
+                          {
+                            create: '新增',
+                            update: '更新',
+                            appoint: '任职',
+                            leave: '解除任职',
+                            remove: '移除',
+                          } as Record<string, string>
+                        )[c.action]
+                      }
+                    </b>
+                    <p>
+                      {c.before?.name ?? ''}
+                      {c.before?.name && c.after?.name ? ' → ' : ''}
+                      {c.after?.name ?? ''}
+                      {c.kind === 'appointment'
+                        ? (view.config?.people.find((u) => u.id === c.after?.user)?.name ??
+                            preview.result.organizationChanges.find((x) => x.id === c.after?.user)
+                              ?.after?.name) +
+                          ' · ' +
+                          view.config?.posts.find((p) => p.id === c.after?.post)?.name
+                        : ''}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
             {preview.result.changes.map((c) => (
               <div className="box" key={c.definition}>
                 <b>
-                  {preview.draft.factDefinitions.find((s) => s.key === c.definition)?.label}　
+                  {preview.draft?.factDefinitions.find((s) => s.key === c.definition)?.label}　
                   {c.from ? 'V' + c.from + ' → ' : ''}V{c.to}
                 </b>
                 <p>
@@ -249,7 +316,11 @@ function App() {
             <button disabled={busy} onClick={() => setPreview(undefined)}>
               返回编辑
             </button>
-            <button className="primary" onClick={confirm} disabled={busy}>
+            <button
+              className="primary"
+              onClick={confirm}
+              disabled={busy || !!(preview.command && !preview.command.reason.trim())}
+            >
               {busy ? '发布中…' : '确认发布'}
             </button>
           </footer>

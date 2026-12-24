@@ -6,4 +6,4 @@ var/
 .env*
 *.tgz
 test-results/
-!vendor/ideal-link-database-0.4.0.tgz
+!vendor/ideal-link-database-0.5.0.tgz
