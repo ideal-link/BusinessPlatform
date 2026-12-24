@@ -1,3 +1,5 @@
+import { requestIds } from './request.ts'
+import type { PlatformOptions } from '../data/ports.ts'
 import {
   Body,
   Catch,
@@ -93,8 +95,8 @@ class ApiController {
   // Compatibility with the original browser and in-house scripts.
   @Post('/api')
   @HttpCode(200)
-  legacy(@Body() body: RequestBody) {
-    return this.platform.run(body)
+  legacy(@Req() request: FastifyRequest, @Body() body: RequestBody) {
+    return this.platform.run(body, requestIds(request))
   }
 
   // Only declared static URLs are registered. A body cannot override the route.
@@ -103,7 +105,7 @@ class ApiController {
   execute(@Req() request: FastifyRequest, @Body() body: unknown) {
     const op = operations.get(request.routeOptions.url ?? '')
     assert(op, 'UNKNOWN_ACTION')
-    return this.platform.run({ ...routed.parse(body), op })
+    return this.platform.run({ ...routed.parse(body), op }, requestIds(request))
   }
 }
 
@@ -136,7 +138,7 @@ class WebController {
   ],
 })
 export class HttpModule {
-  static register(folder: string): DynamicModule {
-    return { module: HttpModule, imports: [AppModule.register(folder)] }
+  static register(folder: string, options: PlatformOptions = {}): DynamicModule {
+    return { module: HttpModule, imports: [AppModule.register(folder, options)] }
   }
 }

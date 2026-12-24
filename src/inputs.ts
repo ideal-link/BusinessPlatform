@@ -74,3 +74,10 @@ export const report = z.strictObject({
     )
     .optional(),
 })
+export const events = z
+  .strictObject({
+    after: offset.optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    traceId: id.regex(/^[a-zA-Z0-9_.:-]{1,96}$/).optional(),
+  })
+  .optional()

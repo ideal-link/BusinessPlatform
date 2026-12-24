@@ -10,6 +10,7 @@ export const routes = {
   history: '/api/arrays/history',
   record: '/api/records/submit',
   event: '/api/records/event',
+  events: '/api/events/history',
   report: '/api/query/report',
 } as const
 

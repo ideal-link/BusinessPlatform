@@ -20,6 +20,7 @@ import type { Org, View, Preview, Trace } from '../src/model.ts'
 import { Organization } from './organization.tsx'
 import { Catalog, Grants } from './catalog.tsx'
 import { Workbench, ReportPage } from './operations.tsx'
+import { EventHistory } from './events.tsx'
 import './style.css'
 const icons = [Network, Blocks, ShieldCheck, ClipboardPlus, ChartNoAxesCombined]
 import type { OrganizationCommand, OrgChange } from '@ideal-link/database'
@@ -66,7 +67,7 @@ function App() {
     [actor, setActor] = useState('admin'),
     [view, setView] = useState<View>(),
     [jump, setJump] = useState<Jump>({}),
-    [json, showJson] = useState(false),
+    [json, showJson] = useState<false | true | 'events'>(false),
     [traces, setTraces] = useState<Trace[]>([]),
     [preview, setPreview] = useState<Change>(),
     [busy, setBusy] = useState(false),
@@ -200,7 +201,7 @@ function App() {
             Data SDK
           </span>
           <span className="status">
-            <i /> 已连接 · v0.5.0
+            <i /> 已连接 · v0.6.0
           </span>
         </button>
       </aside>
@@ -329,18 +330,29 @@ function App() {
       )}
       {json && (
         <Modal title="Data SDK 调用记录" wide close={() => showJson(false)}>
-          <div className="pad">
-            <p>当前演示身份最近 20 次调用。切换身份后清空，写入参数只显示数元键。</p>
-            {!traces.length && <Empty text="试试新增部门、预览变更，或进入岗位录入。" />}
-            {traces.map((t, i) => (
-              <details key={i} open={i === 0}>
-                <summary>
-                  {t.method}() <small>{t.ms} ms</small>
-                </summary>
-                <pre>{JSON.stringify({ 参数: t.args, 返回: t.result }, null, 2)}</pre>
-              </details>
-            ))}
-          </div>
+          {json === 'events' && actor === 'admin' ? (
+            <EventHistory back={() => showJson(true)} />
+          ) : (
+            <div className="pad">
+              {actor === 'admin' && <button onClick={() => showJson('events')}>平台事件</button>}
+              <p>当前演示身份最近 20 次调用。切换身份后清空，写入参数只显示数元键。</p>
+              {!traces.length && <Empty text="试试新增部门、预览变更，或进入岗位录入。" />}
+              {traces.map((t, i) => (
+                <details key={i} open={i === 0}>
+                  <summary>
+                    {t.method}() <small>{t.ms} ms</small>
+                  </summary>
+                  <p>
+                    链路编号　<code>{t.traceId}</code>
+                  </p>
+                  <p>
+                    请求编号　<code>{t.requestId}</code>
+                  </p>
+                  <pre>{JSON.stringify({ 参数: t.args, 返回: t.result }, null, 2)}</pre>
+                </details>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
       {toast && (

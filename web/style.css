@@ -1331,3 +1331,14 @@ pre {
     font-size: 12px;
   }
 }
+
+.event-filter {
+  margin-top: 16px;
+}
+.event-filter input {
+  min-width: 0;
+  width: 0;
+}
+.modal details code {
+  overflow-wrap: anywhere;
+}

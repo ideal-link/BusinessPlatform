@@ -1,9 +1,10 @@
+import { RecordsPort } from '../ports.ts'
 import { Injectable, Module } from '@nestjs/common'
 import type { Command } from '@ideal-link/database'
 import type { PostContext } from '../access/access.module.ts'
 
 @Injectable()
-export class RecordsService {
+class RecordsService implements RecordsPort {
   submit({ log, client }: PostContext, input: Command) {
     return log.sdk('recordFact', { ...input, values: Object.keys(input.values ?? {}) }, () =>
       client.recordFact(input),
@@ -21,5 +22,5 @@ export class RecordsService {
     return { ...event, labels }
   }
 }
-@Module({ providers: [RecordsService], exports: [RecordsService] })
+@Module({ providers: [{ provide: RecordsPort, useClass: RecordsService }], exports: [RecordsPort] })
 export class RecordsModule {}

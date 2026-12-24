@@ -1,3 +1,5 @@
+import { EventsModule } from './events/events.module.ts'
+import type { PlatformOptions } from './data/ports.ts'
 import { Module } from '@nestjs/common'
 import type { DynamicModule } from '@nestjs/common'
 import { DataModule } from './data/data.module.ts'
@@ -22,7 +24,10 @@ import { PlatformService } from './platform.service.ts'
   exports: [PlatformService],
 })
 export class AppModule {
-  static register(folder: string): DynamicModule {
-    return { module: AppModule, imports: [DataModule.register(folder)] }
+  static register(folder: string, options: PlatformOptions = {}): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [DataModule.register(folder, options), EventsModule.register(options)],
+    }
   }
 }

@@ -5,6 +5,7 @@ import type {
   Grant,
   Client,
   Database,
+  RequestIds,
 } from '@ideal-link/database'
 export type Org = Organization & { factDefinitions: Definition[] }
 export type Actor = {
@@ -26,7 +27,7 @@ export type View = {
   definitions?: ReturnType<Database['organization']['definitions']>
 }
 export type Preview = Awaited<ReturnType<Database['previewOrganization']>>
-export type Trace = { method: string; args: unknown; result: unknown; ms: number }
+export type Trace = RequestIds & { method: string; args: unknown; result: unknown; ms: number }
 export type Report = {
   rows: Awaited<ReturnType<Client['queryRows']>>
   totals: Awaited<ReturnType<Client['combine']>>

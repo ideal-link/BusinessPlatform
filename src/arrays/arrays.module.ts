@@ -1,9 +1,9 @@
+import { ArraysPort } from '../ports.ts'
 import { Injectable, Module } from '@nestjs/common'
 import { isDeepStrictEqual } from 'node:util'
 import assert from 'node:assert/strict'
 import type { Org } from '../model.ts'
 import type { PostContext, AdminContext } from '../access/access.module.ts'
-import { DataService } from '../data/data.module.ts'
 
 function fixed(config: Org) {
   const { arrays, factDefinitions, baseAccess, version, ...rest } = config
@@ -11,21 +11,20 @@ function fixed(config: Org) {
 }
 
 @Injectable()
-export class ArraysService {
-  constructor(private readonly data: DataService) {}
-  async configure({ log }: AdminContext, input: Org, publish: boolean) {
+class ArraysService implements ArraysPort {
+  async configure({ admin, log }: AdminContext, input: Org, publish: boolean) {
+    const current = await admin.snapshot()
     const next = structuredClone(input)
     assert(Array.isArray(next?.factDefinitions) && Array.isArray(next.arrays), 'INVALID_POLICY')
-    assert(next.version === this.data.org.version + 1, 'STALE_POLICY')
+    assert(next.version === current.version + 1, 'STALE_POLICY')
     // A grant or field publication cannot bypass the organization command log.
-    assert(isDeepStrictEqual(fixed(next), fixed(this.data.org)), 'ORG_COMMAND_REQUIRED')
+    assert(isDeepStrictEqual(fixed(next), fixed(current)), 'ORG_COMMAND_REQUIRED')
     const args = { version: next.version }
     const preview = await log.sdk('previewOrganization', args, () =>
-      this.data.db.previewOrganization(next),
+      admin.previewOrganization(next),
     )
     if (publish) {
-      await log.sdk('publishOrganization', args, () => this.data.db.publishOrganization(next))
-      await this.data.refresh()
+      await log.sdk('publishOrganization', args, () => admin.publishOrganization(next))
     }
     return preview
   }
@@ -38,5 +37,5 @@ export class ArraysService {
     )
   }
 }
-@Module({ providers: [ArraysService], exports: [ArraysService] })
+@Module({ providers: [{ provide: ArraysPort, useClass: ArraysService }], exports: [ArraysPort] })
 export class ArraysModule {}

@@ -43,7 +43,7 @@ async function fixture(t: TestContext) {
   return { send, run, restart }
 }
 
-test('同一 Nest 应用兼容旧协议和 11 个独立路由，调用轨迹按请求隔离', async (t) => {
+test('同一 Nest 应用兼容旧协议和原有 11 个路由，调用轨迹按请求隔离', async (t) => {
   const { run } = await fixture(t)
   const compare = async (op: OperationName, actor: string, input?: unknown) => {
     const [a, b] = await Promise.all([run(op, actor, input), run(op, actor, input, true)])

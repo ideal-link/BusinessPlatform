@@ -1,5 +1,6 @@
 // Run against an installed checkout of the previous application, never a live data folder.
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -8,8 +9,12 @@ import test from 'node:test'
 import { openPlatform } from '../build/src/platform.js'
 
 test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', async (t) => {
-  assert.ok(process.argv[2], '请提供已安装依赖的 原生 Node.js 业务平台目录')
-  const previous = await import(pathToFileURL(resolve(process.argv[2], 'src/platform.ts')).href)
+  assert.ok(process.argv[2], '请提供已安装依赖并完成构建的旧版业务平台目录')
+  const compiled = resolve(process.argv[2], 'build/src/platform.js')
+  const previous = await import(
+    pathToFileURL(existsSync(compiled) ? compiled : resolve(process.argv[2], 'src/platform.ts'))
+      .href
+  )
   const dir = await mkdtemp(join(tmpdir(), 'gwy-upgrade-'))
   let app = await previous.openPlatform(dir)
   t.after(async () => {
@@ -50,6 +55,7 @@ test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', 
   assert.equal((await readdir(dir)).includes('organization.json'), !definitions)
   app = await openPlatform(dir)
   assert.deepEqual((await admin('state')).config, cfg)
+  assert.deepEqual((await admin('events')).rows, [])
   if (definitions) {
     const { rows } = await admin('orgHistory', { kind: 'department', id: cfg.departments[0].id })
     assert.equal(rows[0].reason, '原系统部门更名')
@@ -75,6 +81,10 @@ test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', 
   assert.equal(action.address.departments.at(-1).name, '工程项目部')
   const total = await run('lu/buyer', 'report', { arrayId, measure: 'quantity' })
   assert.equal(total.totals.rows[0].total, 27)
+  const journal = await admin('events')
+  assert.equal(journal.rows.length, 1)
+  assert.equal(journal.rows[0].commandId, 'move_1')
+  assert.equal(journal.rows[0].type, 'organization.appointment.changed')
   assert.equal((await admin('state')).config.departments[0].name, '项目一部')
   const { rows } = await admin('orgHistory', { kind: 'appointment' })
   assert.equal(rows.filter((r) => r.requestId === 'move_1' && r.action !== 'import').length, 2)
