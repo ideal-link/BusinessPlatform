@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { ARRAY, definitions } from './models.mjs';
+import { payment } from './payment.mjs';
+import { extendedPayment } from './releases.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { distinct, registerFacts } from './facts.mjs';
 
 const ref = ({ id, name }) => ({ id, name });
@@ -10,7 +13,6 @@ function narrow(grant, parent, model) {
     plain(grant) &&
       distinct(grant.actions) &&
       distinct(grant.read) &&
-      (independent || grant.read.length > 0) &&
       (grant.enabled === undefined || typeof grant.enabled === 'boolean'),
     'INVALID_ARRAY_GRANT',
   );
@@ -22,7 +24,10 @@ function narrow(grant, parent, model) {
   // Existing payment policies derive writes from the state machine. New fact
   // arrays require explicit, independent read/write lists at every level.
   const available = [...new Set(grant.actions.flatMap((a) => spec.actions[a].write))];
-  const write = !independent && grant.write === undefined ? available : grant.write;
+  const write =
+    !independent && grant.write === undefined
+      ? available.filter((k) => Object.hasOwn(payment.fields, k))
+      : grant.write;
   assert.ok(
     distinct(write) && write.every((k) => parent.write.includes(k) && available.includes(k)),
     'ARRAY_WRITE_WIDENED',
@@ -37,8 +42,9 @@ function narrow(grant, parent, model) {
       );
     } else {
       assert.ok(
-        rule.write.every((k) => write.includes(k)) &&
-          [...rule.write, ...(rule.needs ?? [])].every((k) => grant.read.includes(k)),
+        [...payment.actions[action].write, ...(rule.required ?? [])].every((k) =>
+          write.includes(k),
+        ) && (rule.needs ?? []).every((k) => grant.read.includes(k)),
         'MISSING_ACTION_UNITS',
       );
     }
@@ -53,8 +59,16 @@ function narrow(grant, parent, model) {
 
 // All levels must explicitly grant the same instance. A disabled ancestor disables
 // the branch, even if its child configurations have been retained for later use.
-export function compileArrays(policy, { depts, posts, allocations, ancestorsByDepartment }) {
+export function compileArrays(
+  policy,
+  { depts, posts, allocations, related, ancestorsByDepartment },
+) {
   const catalog = registerFacts(definitions, policy.factDefinitions);
+  if (policy.paymentExtension !== undefined)
+    catalog.set(payment.key, {
+      ...catalog.get(payment.key),
+      spec: extendedPayment(policy.paymentExtension),
+    });
   const rows = [],
     ids = new Set(),
     byPost = new Map();
@@ -101,19 +115,17 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
     }
     for (const key of Object.keys(departments)) level(key);
     const post = posts.get(owner.post);
-    assert.ok(
-      post && Object.hasOwn(assignments, post.id) && assignments[post.id].duty === owner.duty,
-      'INVALID_OWNER',
-    );
+    assert.ok(post && Object.hasOwn(assignments, post.id), 'INVALID_OWNER');
     const ownerDuty = allocations.get(post.id).duties.find((d) => d.id === owner.duty);
-    assert.ok(ownerDuty, 'INVALID_OWNER');
+    // Duties are optional display metadata, never part of the grant or identity.
     const address = {
       company: ref(company),
+      ...(related.length ? { organizationLinks: related } : {}),
       departments: [...ancestorsByDepartment.get(post.department)]
         .reverse()
         .concat(ref(depts.get(post.department))),
       post: ref(post),
-      duty: ownerDuty,
+      ...(ownerDuty ? { duty: ownerDuty } : {}),
       policy: version,
       array: { id, name, definition, version: spec.version },
     };
@@ -128,7 +140,7 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
     for (const [key, role] of Object.entries(assignments)) {
       const current = posts.get(key);
       const duty = allocations.get(key)?.duties.find((d) => d.id === role.duty);
-      assert.ok(current && duty, 'INVALID_ARRAY_DUTY');
+      assert.ok(current, 'UNKNOWN_POST');
       const grant = narrow(role, level(current.department), model);
       if (!grant.enabled) continue;
       if (!byPost.has(key)) byPost.set(key, new Map());
@@ -140,14 +152,15 @@ export function compileArrays(policy, { depts, posts, allocations, ancestorsByDe
 
 // Called inside the same transaction as the organization version. An instance
 // identity cannot be recycled for a different definition or responsible post.
-export async function publishArrays(db, one, tx, rows, restore = false) {
+export async function publishArrays(db, one, tx, rows, restore = false, preview = false) {
   for (const row of rows) {
     const previous = await one(ARRAY, { org_array_id: row.org_array_id }, tx, {
       orderBy: [{ field: 'policy_version', order: 'desc' }],
     });
     if (restore) {
       assert.ok(
-        previous?.name === row.name && previous.definition === row.definition,
+        previous?.name === row.name &&
+          isDeepStrictEqual(JSON.parse(previous.definition), JSON.parse(row.definition)),
         'ARRAY_RELEASE_MISMATCH',
       );
       continue;
@@ -155,14 +168,20 @@ export async function publishArrays(db, one, tx, rows, restore = false) {
     if (previous) {
       const old = JSON.parse(previous.address),
         next = JSON.parse(row.address);
-      assert.ok(previous.definition === row.definition, 'ARRAY_MIGRATION_REQUIRED');
+      // Catch accidental in-place changes to built-ins, even when the binary was upgraded.
+      if (
+        old.array.version === next.array.version &&
+        previous.definition_key === row.definition_key
+      )
+        assert.ok(
+          isDeepStrictEqual(JSON.parse(previous.definition), JSON.parse(row.definition)),
+          'ARRAY_RELEASE_MISMATCH',
+        );
       assert.ok(
-        previous.definition_key === row.definition_key &&
-          old.post.id === next.post.id &&
-          old.duty.id === next.duty.id,
+        previous.definition_key === row.definition_key && old.post.id === next.post.id,
         'ARRAY_ID_REUSED',
       );
     }
-    await db.insert(ARRAY, row, tx);
+    if (!preview) await db.insert(ARRAY, row, tx);
   }
 }

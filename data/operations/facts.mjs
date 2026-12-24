@@ -33,8 +33,10 @@ export function registerFacts(builtins, entries = []) {
     for (const [key, f] of Object.entries(spec.fields)) {
       assert.ok(
         code(key) &&
-          only(f, ['type', 'label', 'max', 'unit', 'allowed']) &&
+          only(f, ['type', 'label', 'max', 'unit', 'allowed', 'meaning', 'retired']) &&
           label(f.label) &&
+          (f.meaning === undefined || label(f.meaning)) &&
+          (f.retired === undefined || typeof f.retired === 'boolean') &&
           ['text', 'integer', 'minutes', 'day'].includes(f.type),
         'INVALID_FACT_UNIT',
       );
@@ -64,7 +66,7 @@ export function registerFacts(builtins, entries = []) {
           only(rule, ['label', 'write', 'required']) &&
           label(rule.label) &&
           distinct(rule.write) &&
-          rule.write.every((k) => fields.includes(k)) &&
+          rule.write.every((k) => fields.includes(k) && !spec.fields[k].retired) &&
           distinct(required) &&
           required.every((k) => rule.write.includes(k)),
         'INVALID_FACT_ACTION',
@@ -75,12 +77,13 @@ export function registerFacts(builtins, entries = []) {
   return catalog;
 }
 
-export function factValues(grant, action, values) {
+// Shared input validation for independent facts and payment extensions.
+export function factValues(grant, action, values, extension = false) {
   const { spec } = grant.model;
   const rule = spec.actions[action];
   assert.ok(plain(values), 'INVALID_UNITS');
   const keys = Object.keys(values);
-  assert.ok(!rule.write.length || keys.length, 'EMPTY_FACT');
+  assert.ok(extension || !rule.write.length || keys.length, 'EMPTY_FACT');
   assert.ok(
     (rule.required ?? []).every((k) => keys.includes(k)),
     'MISSING_UNIT',

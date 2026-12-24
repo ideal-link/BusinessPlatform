@@ -1,4 +1,8 @@
-# 业务数据层 · ObjectStack
+# 公务云服务端数据 SDK · ObjectStack
+
+**新项目接入**　使用 Node.js 24 的 ESM 包 `@ideal-link/database`。先执行 `npm ci --ignore-scripts` 和 `npm run demo:sdk`。[安装、业务调用与升级说明](docs/sdk.md) · [不依赖本仓库源码路径的示例](examples/sdk.mjs) · [TypeScript 接口](sdk.d.mts) · [版本与权限回归](test/sdk.test.mjs)。当前为私有开发包，保留原有验证工程。
+
+服务端启动时调用 `await openDatabase(...)`，业务请求使用 `db.forActor(...)`。配置发布由服务端管理。数组授权沿企业、部门到岗位逐级收窄，职责仅用于说明。发布新定义会保留旧快照，原始记录可按当时版本解释。
 
 先让岗位留下可以追溯的记录，管理者以后再决定如何组合。本轮 [P0 补充验证](evidence/facts.md) 用同一套数据服务记录 6 次独立动作和 4 次款项办理。清点和用时可以先于业务单据产生。原有[一笔材料款](evidence/payment.md)继续执行审批和金额校验。
 
@@ -8,7 +12,7 @@
 | --- | --- |
 | 如何在没有流程和单据时写入，怎样让管理者自己换问题 | [设计与验收](docs/facts.md) · [组织配置](examples/fact-organization.mjs) · [组合查询](examples/questions.json) · [自动验证](test/facts.test.mjs) |
 | 款项数组从定义、分配、写入到取数如何实现 | [P0 设计和接口](docs/operations.md) · [四岗办理演示](examples/payment.mjs) · [自动验证](test/operations.test.mjs) |
-| 组织职责如何下发数组，集团如何借用字段，跨企业如何签收单据 | [设计、接入与验收](docs/organization.md) · [三家企业示例](examples/collaboration.mjs) |
+| 旧表单如何按职责分配，集团如何借用字段，跨企业如何签收单据 | [设计、接入与验收](docs/organization.md) · [三家企业示例](examples/collaboration.mjs) |
 | 原来的数组、数元、标签、表单工厂分别去了哪里 | [新旧设计逐项对照与迁移规则](docs/legacy-map.md) |
 | 哪些数据存到哪里，为什么要区分业务查询与经营分析 | [数据层设计、关系图与职责](docs/architecture.md) |
 | 如何增加字段、岗位表单、业务对象和指标 | [开发指南与验收清单](docs/development.md) |

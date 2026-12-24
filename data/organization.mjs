@@ -126,9 +126,23 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
   const depts = index(policy.departments),
     posts = index(policy.posts),
     people = index(policy.people);
-  const functions = index(policy.functions),
-    postFunctions = index(policy.postFunctions),
-    duties = index(policy.duties);
+  // Additional organization identities are directory information only. Their
+  // anchor describes a host relationship and never confers a grant.
+  const links = index(policy.organizationLinks ?? []);
+  const related = [];
+  for (const { id, name, kind, anchor } of links.values()) {
+    assert.ok(
+      id !== company.id &&
+        !depts.has(id) &&
+        (kind === 'group' || kind === 'affiliated') &&
+        (anchor === company.id || (kind === 'affiliated' && links.get(anchor)?.kind === 'group')),
+      'INVALID_ORGANIZATION_LINK',
+    );
+    related.push({ id, name, kind, anchor });
+  }
+  const functions = index(policy.functions ?? []),
+    postFunctions = index(policy.postFunctions ?? []),
+    duties = index(policy.duties ?? []);
   const trees = new Map(),
     ancestorsByDepartment = new Map();
   for (const d of depts.values()) {
@@ -170,9 +184,9 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
   }
   for (const f of functions.values()) {
     assert.ok(depts.has(f.department), 'UNKNOWN_DEPARTMENT');
-    for (const g of f.grants) validate(g, forms);
+    for (const g of f.grants ?? []) validate(g, forms);
     assert.ok(
-      new Set(f.grants.map((g) => g.form)).size === f.grants.length,
+      new Set((f.grants ?? []).map((g) => g.form)).size === (f.grants ?? []).length,
       'AMBIGUOUS_FORM_GRANT',
     );
     assert.ok(
@@ -194,8 +208,8 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     const f = functions.get(pf.parent);
     const target = allocations.get(pf.post);
     target.duties.push(brief(d));
-    for (const key of d.forms) {
-      const grant = f.grants.find((g) => g.form === key);
+    for (const key of d.forms ?? []) {
+      const grant = f.grants?.find((g) => g.form === key);
       assert.ok(grant, 'UNASSIGNED_FORM');
       assign(pf.post, grant);
     }
@@ -210,7 +224,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     validate(grant, forms);
     // Direct form grants must cite an upstream capability, just like duties.
     const source = functions.get(grant.source);
-    const parent = source?.grants.find((g) => g.form === grant.form);
+    const parent = source?.grants?.find((g) => g.form === grant.form);
     assert.ok(
       parent &&
         trees.get(source.department).includes(post.department) &&
@@ -224,6 +238,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     depts,
     posts,
     allocations,
+    related,
     ancestorsByDepartment,
   });
 
@@ -254,6 +269,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     const identity = {
       ...(group ? { group } : {}),
       company: brief(company),
+      ...(related.length ? { organizationLinks: related } : {}),
       department: brief(department),
       post: brief(post),
       user: brief(user),

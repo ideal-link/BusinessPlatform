@@ -12,6 +12,7 @@ import { bindings, publishForms, decodeForm, project, projectForm } from './form
 import { POLICY, SHIPPING, RECEIPT } from './catalog.mjs';
 import { compileOrganization, producer, matches } from './organization.mjs';
 import { createOperations } from './operations/store.mjs';
+import { checkReleases } from './operations/releases.mjs';
 import { publishArrays } from './operations/arrays.mjs';
 import { createExchange } from './exchange.mjs';
 import { normalize, plain } from './units.mjs';
@@ -115,7 +116,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
     db.find(object, { ...spec, where: { ...where, organization_id: tenant } }, tx);
   const one = async (object, where, tx, spec) =>
     (await find(object, where, tx, { ...spec, limit: 1 }))[0];
-  async function publish(policy, tx, boot = false) {
+  async function publish(policy, tx, boot = false, preview = false) {
     const previous = await one(POLICY, {}, tx, {
       orderBy: [{ field: 'version_no', order: 'desc' }],
     });
@@ -137,6 +138,18 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
       assert.ok(boot && !(await one(AUDIT, {}, tx)), 'MIGRATION_REQUIRED');
     }
     assert.equal(next.version, (previous?.version_no ?? 0) + 1, 'STALE_POLICY');
+    const changes = await checkReleases(
+      copy,
+      previous && JSON.parse(previous.body),
+      async (version) => {
+        const row = await one(POLICY, { version_no: version }, tx);
+        return row && JSON.parse(row.body);
+      },
+    );
+    if (preview) {
+      await publishArrays(db, one, tx, next.arrayRows, false, true);
+      return { version: next.version, changes };
+    }
     await db.insert(
       POLICY,
       { name: String(next.version), version_no: next.version, body: JSON.stringify(copy) },
@@ -457,6 +470,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
           baseArrays: (actor) => session(actor).baseArrays(),
           orgArray: (actor, key) => session(actor).reference(key),
           menu: (actor) => session(actor).menu(),
+          previewOrganization: queued((policy) => publish(policy, options, false, true)),
           publishOrganization: queued(async (policy) => {
             org = await transaction((tx) => publish(policy, tx));
             return org.version;

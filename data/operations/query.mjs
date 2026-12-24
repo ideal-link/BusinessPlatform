@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { instant } from '../organization.mjs';
+import { payment } from './payment.mjs';
 import { ACTION, CHANGE } from './models.mjs';
 import { only, distinct, code } from './facts.mjs';
 
 const ops = new Map(Object.entries({ eq: '=', ne: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }));
 const owner = {
+  $definitionVersion: "json_extract(r.owner_address, '$.array.version')",
   $company: 'r.owner_company',
   $array: 'r.org_array_id',
   $ownerDepartment: 'r.owner_department',
@@ -67,6 +69,7 @@ function source(arrays, plan, tenant) {
   const table = events ? ACTION : spec.object;
   function field(key) {
     assert.equal(typeof key, 'string', 'INVALID_FIELD');
+    if (key === '$definitionVersion') return { sql: dimensions[key], type: 'integer' };
     if (Object.hasOwn(dimensions, key)) return { sql: dimensions[key], type: 'text' };
     assert.ok(code(key) && grants.every((g) => g.read.includes(key)), 'UNIT_READ_FORBIDDEN');
     // Unit keys are published codes only. The unique event+unit index yields at most
@@ -75,7 +78,11 @@ function source(arrays, plan, tenant) {
       ? `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
       WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
       AND d.event_key=r.name AND d.unit_key='${key}')`
-      : `r."${key}"`;
+      : Object.hasOwn(payment.fields, key)
+        ? `r."${key}"`
+        : `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
+          WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
+          AND d.matter_no=r.matter_no AND d.unit_key='${key}' ORDER BY d.sequence_no DESC LIMIT 1)`;
     return { ...spec.fields[key], sql };
   }
   const { where = [] } = plan;

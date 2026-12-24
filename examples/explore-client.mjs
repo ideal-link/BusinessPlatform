@@ -196,7 +196,7 @@ function detail(label, items) {
       e.eventId,
     );
     cell(op.user.name, op.post.name);
-    cell(e.actionLabel, op.duty.name);
+    cell(e.actionLabel, op.duty?.name ?? '未配置职责说明');
     const spec = sources.get(e.address.array.definition);
     const values = Object.entries(e.changes).map(([key, { after }]) => {
       const field = spec.fields[key];

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { plain } from '../units.mjs';
 import { only, factValues } from './facts.mjs';
 import { createQueries } from './query.mjs';
 import { identifier, instant } from '../organization.mjs';
+import { payment } from './payment.mjs';
 import { ARRAY, ACTION, CHANGE } from './models.mjs';
 
 function number(value) {
@@ -125,6 +127,53 @@ export function createOperations({
     return result;
   }
 
+  // One row per organization release, including gaps before a unit was added.
+  // The historical label never confers permission to read the field today.
+  async function unitHistory(actor, arrayId, key, beforePolicy) {
+    const current = session(actor);
+    const grant = allowed(current, arrayId);
+    assert.ok(grant.read.includes(key), 'UNIT_READ_FORBIDDEN');
+    const where = { org_array_id: arrayId };
+    if (beforePolicy !== undefined) {
+      assert.ok(Number.isSafeInteger(beforePolicy) && beforePolicy > 0, 'INVALID_POLICY_VERSION');
+      where.policy_version = { $lt: beforePolicy };
+    }
+    const records = await find(ARRAY, where, options, {
+      orderBy: [{ field: 'policy_version', order: 'desc' }],
+      limit: 51,
+    });
+    const rows = records.slice(0, 50).map((row) => {
+      const spec = JSON.parse(row.definition);
+      return {
+        policyVersion: row.policy_version,
+        definition: spec.key,
+        definitionVersion: spec.version,
+        key,
+        field: spec.fields[key] ?? null,
+        requiredFor: Object.entries(spec.actions)
+          .filter(
+            ([, rule]) =>
+              rule.required?.includes(key) ||
+              (spec.key === 'payment' &&
+                Object.hasOwn(payment.fields, key) &&
+                rule.write.includes(key) &&
+                !rule.partial),
+          )
+          .map(([action]) => action),
+      };
+    });
+    return { rows, next: records.length > 50 ? rows.at(-1).policyVersion : null };
+  }
+
+  // One batch for a page, even when the labels/actions have changed since the event.
+  async function definitionsAt(addresses, tx) {
+    const keys = [...new Set(addresses.map((a) => a.array.id + '/' + a.policy))];
+    if (!keys.length) return new Map();
+    const rows = await find(ARRAY, { name: { $in: keys } }, tx, { limit: keys.length });
+    assert.equal(rows.length, keys.length, 'MISSING_DEFINITION');
+    return new Map(rows.map((r) => [r.name, JSON.parse(r.definition)]));
+  }
+
   // This is the common write boundary. The optional projection never supplies
   // identity, policy, timestamps, or permissions. A bare action needs no number.
   async function append(tx, current, grant, cmd, fingerprint, now, address, changes, projection) {
@@ -181,7 +230,7 @@ export function createOperations({
   }
 
   async function submit(actor, cmd, independent) {
-    const keys = ['arrayId', 'requestId', 'action', 'values'];
+    const keys = ['arrayId', 'requestId', 'action', 'values', 'definitionVersion'];
     if (!independent) keys.push('number', 'expectedVersion');
     assert.ok(only(cmd, keys), 'INVALID_OPERATION');
     const current = session(actor);
@@ -196,7 +245,21 @@ export function createOperations({
       number(cmd.number);
       assert.ok(Number.isSafeInteger(expectedVersion) && expectedVersion >= 0, 'INVALID_VERSION');
     }
-    const input = independent ? factValues(grant, action, values) : null;
+    // Check current field grants before idempotency. Old receipts cannot restore revoked access.
+    assert.ok(plain(values), 'INVALID_UNITS');
+    for (const key of Object.keys(values))
+      assert.ok(
+        grant.write.includes(key) && spec.actions[action].write.includes(key),
+        'UNIT_WRITE_FORBIDDEN',
+      );
+    function checkVersion(version) {
+      // V1 clients can omit the version. New forms must pin the displayed release.
+      assert.equal(
+        cmd.definitionVersion === undefined ? 1 : cmd.definitionVersion,
+        version,
+        'STALE_DEFINITION',
+      );
+    }
     const fingerprint = digest({ user: identity.user.id, post: identity.post.id, cmd });
     return transaction(async (tx) => {
       const prior = await one(ACTION, { name: requestId }, tx);
@@ -205,14 +268,39 @@ export function createOperations({
         return publicResult(prior);
       }
       const now = clock().toISOString();
-      if (independent)
-        return append(tx, current, grant, cmd, fingerprint, now, grant.address, input);
+      if (independent) {
+        checkVersion(spec.version);
+        return append(
+          tx,
+          current,
+          grant,
+          cmd,
+          fingerprint,
+          now,
+          grant.address,
+          factValues(grant, action, values),
+        );
+      }
       const matter = { org_array_id: grant.id, matter_no: cmd.number };
       const before = await one(spec.object, matter, tx);
       assert.equal(before?.sequence_no ?? 0, expectedVersion, 'STALE_MATTER');
       if (before) assert.ok(now >= before.last_at, 'CLOCK_REVERSED');
-      const changes = transition(before, action, values, now);
       const address = before ? JSON.parse(before.owner_address) : grant.address;
+      checkVersion(address.array.version);
+      const pinned =
+        before && address.array.version !== spec.version
+          ? (await definitionsAt([address], tx)).get(grant.id + '/' + address.policy)
+          : spec;
+      assert.ok(only(values, pinned.actions[action].write), 'INVALID_UNITS');
+      const core = {},
+        extra = {};
+      for (const [key, value] of Object.entries(values)) {
+        if (Object.hasOwn(payment.fields, key)) core[key] = value;
+        else extra[key] = value;
+      }
+      const changes = transition(before, action, core, now);
+      // Extensions are single-write fields. Keep them out of the sealed projection.
+      const additions = factValues({ ...grant, model: { spec: pinned } }, action, extra, true);
       const state = spec.actions[action].to;
       const sequence_no = expectedVersion + 1;
       const projection = { ...changes, state, sequence_no, last_at: now, last_event: requestId };
@@ -224,24 +312,41 @@ export function createOperations({
           tx,
         );
 
-      return append(tx, current, grant, cmd, fingerprint, now, address, changes, {
-        before,
-        state,
-        sequence_no,
-      });
+      return append(
+        tx,
+        current,
+        grant,
+        cmd,
+        fingerprint,
+        now,
+        address,
+        { ...changes, ...additions },
+        {
+          before,
+          state,
+          sequence_no,
+        },
+      );
     });
   }
 
   async function getMatter(actor, arrayId, matterNo, version) {
     const grant = allowed(session(actor), arrayId);
     assert.ok(!grant.model.independent, 'WRONG_RECORD_MODE');
+    assert.ok(grant.read.length, 'ARRAY_FORBIDDEN');
     const matter = { org_array_id: arrayId, matter_no: number(matterNo) };
     const row = await one(grant.model.spec.object, matter, options);
     assert.ok(row, 'MATTER_NOT_FOUND');
     const address = JSON.parse(row.owner_address);
-    let values;
+    const values = {};
     if (version === undefined) {
-      values = Object.fromEntries(grant.read.map((k) => [k, row[k] ?? null]));
+      for (const k of grant.read) {
+        if (Object.hasOwn(payment.fields, k)) values[k] = row[k] ?? null;
+        else {
+          const change = await one(CHANGE, { ...matter, unit_key: k }, options);
+          values[k] = change ? JSON.parse(change.delta).after : null;
+        }
+      }
       return {
         arrayId,
         number: matterNo,
@@ -260,7 +365,6 @@ export function createOperations({
     assert.ok(snapshot, 'MISSING_EVENT');
     // Reconstruct each currently authorized unit from its last change, without
     // materializing all versions or relying on a historical role's permissions.
-    values = {};
     for (const key of grant.read) {
       const change = await one(
         CHANGE,
@@ -325,12 +429,21 @@ export function createOperations({
       offset,
     });
     const page = rows.slice(0, limit);
+    const addresses = page.map((row) => JSON.parse(row.owner_address));
+    const releases = await definitionsAt(addresses, options);
     const visible = new Map(
-      page.map((row) => [row.name, { grant: allowed(current, row.org_array_id), changes: {} }]),
+      page.map((row, i) => [
+        row.name,
+        {
+          grant: allowed(current, row.org_array_id),
+          changes: {},
+          spec: releases.get(row.org_array_id + '/' + addresses[i].policy),
+        },
+      ]),
     );
     if (page.length) {
       const bound = page.reduce(
-        (sum, r) => sum + Object.keys(visible.get(r.name).grant.model.spec.fields).length,
+        (sum, r) => sum + Object.keys(visible.get(r.name).spec.fields).length,
         0,
       );
       const deltas = await find(CHANGE, { event_key: { $in: [...visible.keys()] } }, options, {
@@ -346,7 +459,7 @@ export function createOperations({
       rows: page.map((row) => ({
         ...publicResult(row),
         action: row.kind,
-        actionLabel: visible.get(row.name).grant.model.spec.actions[row.kind].label,
+        actionLabel: visible.get(row.name).spec.actions[row.kind].label,
         previousEvent: row.previous_event ?? null,
         at: row.happened_at,
         address: JSON.parse(row.owner_address),
@@ -396,6 +509,7 @@ export function createOperations({
 
   return {
     arrayDirectory: queued(directory),
+    unitHistory: queued(unitHistory),
     ...createQueries({ db, tenant, session, queued }),
     operate: queued((actor, cmd) => submit(actor, cmd, false)),
     recordFact: queued((actor, cmd) => submit(actor, cmd, true)),

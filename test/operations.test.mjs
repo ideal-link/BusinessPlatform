@@ -296,7 +296,7 @@ test('项目更名、转隶、经办人接替后仍可按原地址取数，当�
   await assert.rejects(restarted.listOperations(director, { arrayId: a }), /ARRAY_FORBIDDEN/);
 });
 
-test('公司、部门、岗位、职责逐级限制，错误政策发布回滚，旧表单直授也不能越过上级', async (t) => {
+test('公司、部门、岗位逐级限制，错误政策发布回滚，旧表单直授也不能越过上级', async (t) => {
   const { org, app } = await setup(t);
   for (const [change, error] of [
     [(r) => delete r.departments.projects, /MISSING_ARRAY_PARENT/],
@@ -304,7 +304,7 @@ test('公司、部门、岗位、职责逐级限制，错误政策发布回滚�
     [(r) => r.posts.manager.actions.push('review'), /ARRAY_GRANT_WIDENED/],
     [(r) => r.company.actions.push('invent'), /ARRAY_GRANT_WIDENED/],
     [(r) => r.posts.buyer.read.push('proof'), /ARRAY_GRANT_WIDENED/],
-    [(r) => (r.posts.cashier.duty = 'd-buyer'), /INVALID_ARRAY_DUTY/],
+    [(r) => (r.posts.unknown = r.posts.cashier), /UNKNOWN_POST/],
     [(r) => (r.posts.manager.read = ['purpose']), /MISSING_ACTION_UNITS/],
     [(r) => (r.owner = { post: 'manager', duty: 'd-manager' }), /ARRAY_ID_REUSED/],
   ]) {
