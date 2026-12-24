@@ -1,0 +1,9 @@
+node_modules/
+dist/
+var/
+*.sqlite*
+*.log
+.env*
+*.tgz
+test-results/
+!vendor/ideal-link-database-0.4.0.tgz
