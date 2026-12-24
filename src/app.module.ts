@@ -1,0 +1,28 @@
+import { Module } from '@nestjs/common'
+import type { DynamicModule } from '@nestjs/common'
+import { DataModule } from './data/data.module.ts'
+import { AccessModule } from './access/access.module.ts'
+import { OrganizationModule } from './organization/organization.module.ts'
+import { ArraysModule } from './arrays/arrays.module.ts'
+import { RecordsModule } from './records/records.module.ts'
+import { QueryModule } from './query/query.module.ts'
+import { WorkspaceModule } from './workspace/workspace.module.ts'
+import { PlatformService } from './platform.service.ts'
+
+@Module({
+  imports: [
+    AccessModule,
+    OrganizationModule,
+    ArraysModule,
+    RecordsModule,
+    QueryModule,
+    WorkspaceModule,
+  ],
+  providers: [PlatformService],
+  exports: [PlatformService],
+})
+export class AppModule {
+  static register(folder: string): DynamicModule {
+    return { module: AppModule, imports: [DataModule.register(folder)] }
+  }
+}

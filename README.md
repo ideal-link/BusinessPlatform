@@ -1,5 +1,7 @@
 # 公务云业务平台
 
+**0.3.0** · React + Vite 前端，NestJS + Fastify 服务端，Data SDK 0.5.0。组织管理、业务录入和取数在一个进程中运行。[服务端模块与接口说明](#开发接入)
+
 用一笔到货记录验证组织、数组和岗位权限如何一起工作。管理员定义「到货清点」，把它放在工程项目部的材料员岗。材料员登记，项目经理从同一批原始记录汇总件数、查看交接备注、追溯当时的经办人。所有业务读写均通过服务端 [Data SDK 0.5.0](https://github.com/ideal-link/Database/tree/06fe244fc4568226e137cabe3066a1e3142c7088) 执行。
 
 ![组织架构和岗位详情](docs/organization.png)
@@ -15,7 +17,7 @@ npm ci
 npm run demo
 ```
 
-打开 [http://127.0.0.1:3280](http://127.0.0.1:3280)。第一次运行将建立本地数据，含 3 个部门、7 个岗位、5 类组织基础数组、4 套业务数组和 6 条虚构记录。再次启动用 `npm start`，前端改动后重新执行 `npm run demo`。无需另起 Database 服务或单独安装数据库。
+打开 [http://127.0.0.1:3280](http://127.0.0.1:3280)。第一次运行将建立本地数据，含 3 个部门、7 个岗位、5 类组织基础数组、4 套业务数组和 6 条虚构记录。再次启动用 `npm start`。修改前后端源码后重新执行 `npm run demo`。服务端使用 NestJS 装饰器，由 TypeScript 编译到 `build/`。Vite 将网页输出到 `dist/`。无需另起 Database 服务或单独安装数据库。
 
 > 本版供本机验证，切换演示身份可以直接选择管理员和各任职人。没有接入登录认证，请使用虚构数据，勿开放到局域网或公网。
 
@@ -83,21 +85,61 @@ npm run demo
 
 ## 开发接入
 
-React 页面把业务动作交给 TypeScript BFF 的 `POST /api`。BFF 持有唯一的 `openDatabase` 句柄，按当前任职创建 `db.forActor({ userId, postId })` 客户端。SDK 使用 ObjectStack、ObjectQL 与 SQLite WASM。前端不直接读写库表。
+React 使用 [路由表](src/routes.ts) 中的 11 个 POST 接口。原有脚本可以继续调用 `POST /api`。两种 HTTP 入口与 [进程内入口](src/platform.ts) 共用 [AppModule](src/app.module.ts)、请求校验、岗位校验和 Data SDK。NestJS 负责接口与模块组织，数据权限、写入约束、版本和持久化由 SDK 统一执行。
 
-| 想了解的环节 | 仓库入口 | 关键调用或结构 |
+```mermaid
+flowchart TD
+  UI["React 工作台"] --> H["NestJS 与 Fastify"]
+  Old["原有 POST /api"] --> H
+  H --> P["PlatformService"]
+  Script["进程内调用"] --> P
+  P --> A["AccessModule 验证身份"]
+  A --> Admin["组织变更与数组发布"]
+  A --> Client["工作台、登记与取数"]
+  Admin --> D["DataModule"]
+  Client --> D
+  D --> SDK["Data SDK 0.5.0"]
+  SDK --> O["ObjectStack 与 SQLite WASM"]
+```
+
+| 模块 | 接口或入口 | 职责 |
 | --- | --- | --- |
-| 组织结构、示例数据 | [src/seed.ts](src/seed.ts) | 人员、岗位、任职期、数组定义与绑定 |
-| 组织和数组配置 | [src/model.ts](src/model.ts) · [web/catalog.tsx](web/catalog.tsx) | 定义、实例、责任岗、部门和岗位读写权限 |
-| 组织命令和记录 | [web/registry.tsx](web/registry.tsx) · [src/platform.ts](src/platform.ts) | `db.organization.snapshot / definitions / preview / execute / history` |
-| 管理员预览、发布数组和授权 | [src/platform.ts](src/platform.ts) | `previewOrganization`、`publishOrganization` |
-| 从岗位生成录入页 | [web/operations.tsx](web/operations.tsx) | `arrayDirectory` 的可写数元和必填项、`recordFact` |
-| 经营取数与追溯 | [src/platform.ts](src/platform.ts) | `catalog`、`queryRows`、`combine`、`listOperations`、`unitHistory` |
-| 本机启动与接口 | [src/server.ts](src/server.ts) | 服务默认只监听 127.0.0.1 |
+| [HttpModule](src/http/http.module.ts) | [启动入口](src/server.ts) · [Fastify 配置](src/http/bootstrap.ts) | 本机请求检查、统一错误响应、兼容入口和前端静态资源 |
+| [DataModule](src/data/data.module.ts) | `openDatabase`、`forActor`、`close` | 每个应用实例打开一份演示库，初始化或恢复组织、排队执行、关闭时等待已接收的操作完成 |
+| [AccessModule](src/access/access.module.ts) | 管理员、当前任职、单次调用记录 | 每次操作在队列内解析身份，避免沿用交接前的客户端 |
+| [WorkspaceModule](src/workspace/workspace.module.ts) | `/api/workspace/state` | 按身份提供管理配置或授权目录和引用候选 |
+| [OrganizationModule](src/organization/organization.module.ts) | `/api/organization/preview`、`execute`、`history` | 部门与人岗变更预览、执行、追溯 |
+| [ArraysModule](src/arrays/arrays.module.ts) | `/api/arrays/preview`、`publish`、`directory`、`history` | 数组定义、授权、基础数组与数元版本。禁止借发布数组绕过组织变更记录 |
+| [RecordsModule](src/records/records.module.ts) | `/api/records/submit`、`event` | 登记原始动作，按发生时版本还原数元标签 |
+| [QueryModule](src/query/query.module.ts) | `/api/query/report` | 编排明细、筛选、联合统计与任职数对照 |
+
+### 本机调用示例
+
+启动应用后，以下两个请求都以项目经理身份查询到货数量和当前任职数。全新数据目录中工程项目部有 20 件到货和 3 条任职。
+
+```sh
+curl -sS http://127.0.0.1:3280/api/query/report \
+  -H 'Content-Type: application/json' -H 'X-Demo: local' \
+  -d '{"actor":"wang/manager","input":{"arrayId":"arr_arrival","measure":"quantity","withPosts":true}}'
+
+curl -sS http://127.0.0.1:3280/api \
+  -H 'Content-Type: application/json' -H 'X-Demo: local' \
+  -d '{"actor":"wang/manager","op":"report","input":{"arrayId":"arr_arrival","measure":"quantity","withPosts":true}}'
+```
+
+成功响应包含 `value` 和当前请求的 `trace`，失败响应包含 `error`。新接口使用路径选择操作，拒绝请求体再次指定 `op`。演示身份和调用记录仅供本机调试。生产接入时需要在服务端从可信会话取得身份，禁止浏览器指定管理员。
+
+### 如何扩展
+
+一般业务通过[数组定义与授权配置](web/catalog.tsx)和[动态录入页](web/operations.tsx)完成。需要新增通用能力时，在相应 Nest 模块实现服务，在 [inputs.ts](src/inputs.ts) 约束请求结构，在 [routes.ts](src/routes.ts) 与 [PlatformService](src/platform.service.ts) 登记操作、选择管理员或岗位身份，并为两种接口补充测试。SDK 仍负责按已发布的动态结构校验数元。前端和功能模块均无需维护第二份组织台账。
 
 默认目录为 `var/`，服务使用单进程队列。组织数据、配置、原始动作由 SDK 写入同一份 `demo.sqlite`。同一数据目录只启动一个进程。可用 `DATA_DIR=./var/second PORT=3281 npm start` 在另一空目录启动一轮独立演示。
 
-### 从 0.4 升级
+### 从原生 Node.js 版本升级
+
+从 BusinessPlatform 0.2.0（提交 `60174cb`）升级时，保留原数据目录，停服备份后执行 `npm ci` 和 `npm run demo`。仍使用 Data SDK 0.5.0 和相同的数据库结构。旧命令 `node src/server.ts` 已由 `npm start` 替代，首次启动需要先编译。
+
+#### 更早使用 SDK 0.4 的版本
 
 先停服，备份完整数据目录，在副本上验证。首次运行时恢复旧版 `pending.json` 尚未完成的发布，或读取库内已提交的组织版本。成功后将旧配置文件改名加上 `.imported`，后续重启直接调用 SDK 恢复。第一次新发布时，SDK 把旧版未变对象标记为导入，旧事件保留当年的组织地址。升级不追补没有记录的历史操作人。旧版没有显式基础授权时仍限本人和当前组织路径，需由管理员按需扩展后再演示三人统计。回退时请还原整份备份与旧应用。
 
@@ -105,10 +147,10 @@ React 页面把业务动作交给 TypeScript BFF 的 `POST /api`。BFF 持有唯
 
 | 命令 | 范围 |
 | --- | --- |
-| `npm test` | [7 组集成测试](test/platform.test.ts)，验证授权、幂等、换岗、版本、重启、并发发布及不同实例的数据隔离 |
+| `npm test` | [7 组平台测试](test/platform.test.ts)与 [3 组 HTTP 测试](test/http.test.ts)，验证新旧接口、授权、幂等、换岗、版本、重启、并发发布及实例隔离 |
 | `npm run test:ui` | [浏览器测试](test/browser.mjs)，自动构建并启动临时服务，执行上述三条演示路径，检查手机宽度和刷新后的数据。需安装 Chrome，也可用 `CHROME_PATH` 指定 Chromium 可执行文件 |
-| `node test/upgrade.mjs ../old-bp` | [升级测试](test/upgrade.mjs)。先将上一版本 `62ad5e3` 检出到相邻目录 `old-bp` 并在该目录执行 `npm ci`。脚本用临时库验证 27 件旧记录、更名、交接、离岗撤权、重启 |
-| `npm run build` | TypeScript 严格类型检查和前端构建 |
+| `npm run test:upgrade -- ../old-bp` | [升级测试](test/upgrade.mjs)。分别将原生 Node.js 版本 `60174cb` 或 `62ad5e3` 检出到相邻目录 `old-bp` 并在该目录执行 `npm ci`。脚本用临时库验证 27 件旧记录、更名、交接、离岗撤权、重启 |
+| `npm run build` | TypeScript 严格类型检查、NestJS 服务端编译、Vite 前端构建 |
 
 ### SDK 来源和升级
 

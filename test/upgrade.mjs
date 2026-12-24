@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { openPlatform } from '../src/platform.ts'
+import { openPlatform } from '../build/src/platform.js'
 
-test('SDK 0.4 组织与业务记录升级后可追溯，0.5 可独立重启', async (t) => {
-  assert.ok(process.argv[2], '请提供已安装依赖的 0.4 业务平台目录')
+test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', async (t) => {
+  assert.ok(process.argv[2], '请提供已安装依赖的 原生 Node.js 业务平台目录')
   const previous = await import(pathToFileURL(resolve(process.argv[2], 'src/platform.ts')).href)
   const dir = await mkdtemp(join(tmpdir(), 'gwy-upgrade-'))
   let app = await previous.openPlatform(dir)
@@ -26,14 +26,34 @@ test('SDK 0.4 组织与业务记录升级后可追溯，0.5 可独立重启', as
     definitionVersion: 1,
     values: { material: '钢管', quantity: 7 },
   })
-  const cfg = (await admin('state')).config
+  const { config: cfg, definitions } = await admin('state')
   cfg.departments[0].name = '项目一部'
   cfg.version++
-  await admin('publish', cfg)
+  if (definitions) {
+    await admin('orgExecute', {
+      requestId: 'old_rename',
+      expectedVersion: 1,
+      reason: '原系统部门更名',
+      changes: [
+        {
+          op: 'rename',
+          kind: 'department',
+          id: cfg.departments[0].id,
+          name: cfg.departments[0].name,
+        },
+      ],
+    })
+  } else {
+    await admin('publish', cfg)
+  }
   await app.close()
-  assert.ok((await readdir(dir)).includes('organization.json'))
+  assert.equal((await readdir(dir)).includes('organization.json'), !definitions)
   app = await openPlatform(dir)
   assert.deepEqual((await admin('state')).config, cfg)
+  if (definitions) {
+    const { rows } = await admin('orgHistory', { kind: 'department', id: cfg.departments[0].id })
+    assert.equal(rows[0].reason, '原系统部门更名')
+  }
   const change = {
     requestId: 'move_1',
     expectedVersion: 2,

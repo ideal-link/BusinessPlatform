@@ -1,3 +1,4 @@
+import type { OperationName } from '../src/routes.ts'
 import React, { createContext, useContext } from 'react'
 import { X, Check, ChevronDown, Inbox } from 'lucide-react'
 import type { View, Org } from '../src/model.ts'
@@ -15,7 +16,7 @@ export const ctx = createContext<{
   actor: string
   jump: Jump
   go: (page: number, jump?: Jump) => void
-  api: <T>(op: string, input?: unknown) => Promise<T>
+  api: <T>(op: OperationName, input?: unknown) => Promise<T>
   message: (msg: string) => void
   changeOrg: (changes: OrgChange[], title: string, done?: () => void) => Promise<void>
   publish: (draft: Org, title: string, done?: () => void) => Promise<void>

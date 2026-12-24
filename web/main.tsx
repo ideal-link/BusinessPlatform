@@ -1,3 +1,4 @@
+import { routes, type OperationName } from '../src/routes.ts'
 import { createRoot } from 'react-dom/client'
 import { useState, useRef, useEffect } from 'react'
 import {
@@ -80,13 +81,13 @@ function App() {
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setToast(''), 3600)
   }
-  async function send<T>(id: string, op: string, input?: unknown): Promise<T> {
+  async function send<T>(id: string, op: OperationName, input?: unknown): Promise<T> {
     const n = seq.current
     try {
-      const response = await fetch('/api', {
+      const response = await fetch(routes[op], {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Demo': 'local' },
-        body: JSON.stringify({ actor: id, op, input }),
+        body: JSON.stringify({ actor: id, input }),
       })
       const { value, trace, error } = await response.json()
       if (error) throw Error(errors[error] || error)
@@ -98,7 +99,7 @@ function App() {
     }
   }
   const [navigating, setNavigating] = useState(false)
-  const api = <T,>(op: string, input?: unknown) => send<T>(actor, op, input)
+  const api = <T,>(op: OperationName, input?: unknown) => send<T>(actor, op, input)
   async function go(p: number, j: Jump = {}) {
     const picked =
       j.actor ??
@@ -237,7 +238,7 @@ function App() {
             )}
           </div>
         </header>
-        <main key={key}>
+        <main key={key} aria-busy={navigating} inert={navigating}>
           <Comp />
         </main>
       </div>
