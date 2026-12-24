@@ -33,7 +33,7 @@ export function registerFacts(builtins, entries = []) {
     for (const [key, f] of Object.entries(spec.fields)) {
       assert.ok(
         code(key) &&
-          only(f, ['type', 'label', 'max', 'unit', 'allowed', 'meaning', 'retired']) &&
+          only(f, ['type', 'label', 'max', 'unit', 'allowed', 'meaning', 'retired', 'target']) &&
           label(f.label) &&
           (f.meaning === undefined || label(f.meaning)) &&
           (f.retired === undefined || typeof f.retired === 'boolean') &&
@@ -48,6 +48,14 @@ export function registerFacts(builtins, entries = []) {
         assert.ok(
           f.unit === undefined || (f.type === 'minutes' && f.unit === '分钟'),
           'INVALID_FACT_UNIT',
+        );
+      if (f.target !== undefined)
+        assert.ok(
+          f.type === 'text' &&
+            f.max >= 48 &&
+            !f.allowed &&
+            ['company', 'department', 'post', 'user'].includes(f.target),
+          'INVALID_REFERENCE',
         );
       if (f.allowed !== undefined) {
         assert.ok(

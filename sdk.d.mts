@@ -7,7 +7,57 @@ export interface OrganizationLink extends Ref {
   kind: 'group' | 'affiliated';
   anchor: string;
 }
+export type BaseKind = 'company' | 'department' | 'post' | 'user' | 'appointment';
+export type BaseRule = {
+  scope: 'self' | 'department' | 'subtree' | 'company' | 'none';
+  read: string[];
+};
+export type BaseAccess = {
+  company?: BaseRule;
+  departments?: Record<string, BaseRule>;
+  posts?: Record<string, BaseRule>;
+};
+export type OrgChange =
+  | { op: 'department'; id: string; name: string; parent?: string }
+  | { op: 'post'; id: string; name: string; department: string }
+  | { op: 'user'; id: string; name: string }
+  | { op: 'appoint' | 'leave'; user: string; post: string }
+  | { op: 'rename'; kind: Exclude<BaseKind, 'appointment'>; id: string; name: string }
+  | { op: 'remove'; kind: 'user' | 'department' | 'post'; id: string };
+export type OrganizationCommand = {
+  requestId: string;
+  expectedVersion: number;
+  reason: string;
+  changes: OrgChange[];
+};
+export type AdminIdentity = { adminId: string; name: string } | { userId: string; postId: string };
+export type OrganizationChange = {
+  id: string;
+  kind: BaseKind;
+  action: string;
+  before: Record<string, string> | null;
+  after: Record<string, string> | null;
+};
+export type OrganizationEvent = OrganizationChange & {
+  subject?: { user?: string; post?: string };
+  version: number;
+  at: string;
+  operator: { name?: string; adminId?: string; user?: Ref; post?: Ref };
+  requestId: string;
+  reason: string;
+};
+export interface CatalogEntry {
+  id: string;
+  label: string;
+  kind: 'base' | 'business';
+  version: number;
+  fields: Record<string, Unit>;
+  scope?: BaseRule['scope'];
+  writeFields: Record<string, Unit>;
+  actions: Definition['actions'];
+}
 export interface Unit {
+  target?: Exclude<BaseKind, 'appointment'>;
   type: 'text' | 'integer' | 'minutes' | 'day';
   label: string;
   meaning?: string;
@@ -39,6 +89,8 @@ export interface Binding extends Ref {
   posts: Record<string, Grant & { duty?: string }>;
 }
 export interface Organization {
+  organizationManagers?: string[];
+  baseAccess?: Partial<Record<BaseKind, BaseAccess>>;
   version: number;
   company: Ref;
   organizationLinks?: OrganizationLink[];
@@ -161,7 +213,9 @@ export interface Client {
       requiredFor: string[];
     }>
   >;
+  catalog(): Promise<CatalogEntry[]>;
   baseArrays(): {
+    scope: BaseRule['scope'];
     key: string;
     label: string;
     policy: number;
@@ -199,9 +253,22 @@ export interface Client {
   combine(plan: Plan): Promise<Page<Values> & { units: Record<string, string> }>;
 }
 export interface Database {
+  organization: {
+    definitions(): Array<{ key: string; label: string; fields: Record<string, string> }>;
+    snapshot(): Promise<Organization>;
+    history(
+      query?: Pagination & { kind?: BaseKind; id?: string },
+    ): Promise<Page<OrganizationEvent>>;
+    preview(
+      operator: AdminIdentity,
+      command: OrganizationCommand,
+    ): ReturnType<Database['previewOrganization']>;
+    execute(operator: AdminIdentity, command: OrganizationCommand): Promise<number>;
+  };
   forActor(identity: { userId: string; postId: string }): Client;
   previewOrganization(next: Organization): Promise<{
     version: number;
+    organizationChanges: OrganizationChange[];
     changes: {
       definition: string;
       from: number | null;
@@ -218,4 +285,5 @@ export function openDatabase(options: {
   directory: string;
   tenant: string;
   organization: Organization;
+  resume?: boolean;
 }): Promise<Database>;

@@ -107,7 +107,7 @@ const page = await app.listOperations(director, {
 
 | ObjectStack 对象 | 粒度与使用方式 |
 | --- | --- |
-| `gwy_org_policy` 与 `gwy_org_array` | 组织完整配置及每版每个数组实例的结构和地址。两者在同一事务发布，恢复时校验定义 |
+| `gwy_org_policy` 与 `gwy_org_array` | 组织版本引用 `gwy_base_revision` 的对象修订。实例结构或地址变更时写入新快照，同事务发布，恢复时校验定义 |
 | `gwy_payment` | 同类实例共用一张款项表。租户、实例、事项号唯一，当前值用于详情和汇总 |
 | `gwy_operation` | 每个成功动作一条，按租户请求号及事项版本去重。索引支持组织路径、经办人、岗位、事项、动作和时间筛选 |
 | `gwy_unit_change` | 事件与数元键唯一。按实例、事项、数元和版本定位前后值。复核无数元变化也保留事件 |

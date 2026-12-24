@@ -13,6 +13,7 @@ import { POLICY, SHIPPING, RECEIPT } from './catalog.mjs';
 import { compileOrganization, producer, matches } from './organization.mjs';
 import { createOperations } from './operations/store.mjs';
 import { checkReleases } from './operations/releases.mjs';
+import { organizationStore } from './operations/organization-store.mjs';
 import { publishArrays } from './operations/arrays.mjs';
 import { createExchange } from './exchange.mjs';
 import { normalize, plain } from './units.mjs';
@@ -40,6 +41,7 @@ export async function openDataLayer({
   organization,
   registry,
   partners,
+  resume = false,
 }) {
   assert.ok(typeof tenant === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(tenant), 'INVALID_TENANT');
   await mkdir(directory, { recursive: true });
@@ -47,7 +49,16 @@ export async function openDataLayer({
   assert.ok(!openFiles.has(file), 'ALREADY_OPEN');
   openFiles.add(file);
   try {
-    const service = await start(file, tenant, extra, clock, organization, registry, partners);
+    const service = await start(
+      file,
+      tenant,
+      extra,
+      clock,
+      organization,
+      registry,
+      partners,
+      resume,
+    );
     let closing;
     // Invalidate the old handle as soon as close starts, including synchronous
     // directory lookups and grants stored in the shared group registry.
@@ -66,7 +77,7 @@ export async function openDataLayer({
   }
 }
 
-async function start(file, tenant, extra, clock, policy, registry, partners) {
+async function start(file, tenant, extra, clock, policy, registry, partners, resume) {
   const models = catalog(extra);
   const forms = publishForms(models, bindings(extra));
 
@@ -116,18 +127,26 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
     db.find(object, { ...spec, where: { ...where, organization_id: tenant } }, tx);
   const one = async (object, where, tx, spec) =>
     (await find(object, where, tx, { ...spec, limit: 1 }))[0];
-  async function publish(policy, tx, boot = false, preview = false) {
+  const baseStore = organizationStore({ db, one, find, digest, clock, options });
+  async function publish(policy, tx, boot = false, preview = false, meta) {
     const previous = await one(POLICY, {}, tx, {
       orderBy: [{ field: 'version_no', order: 'desc' }],
     });
+    const previousBody = previous && JSON.parse(previous.body);
+    const last = org?.policy ?? (previous ? await baseStore.expand(previous.body, tx) : undefined);
+    if (boot && resume && previous) {
+      if (policy) assert.equal(policy.company.id, last.company.id, 'COMPANY_MISMATCH');
+      policy = last;
+    }
     if (!policy) {
       assert.ok(boot && !previous && !registry && !partners, 'ORGANIZATION_REQUIRED');
       return;
     }
     const copy = JSON.parse(JSON.stringify(policy));
+    assert.ok(!Object.hasOwn(copy, 'baseRevisions'), 'INVALID_DIRECTORY');
     const next = compileOrganization(copy, forms, tenant, clock, registry);
+    next.policy = copy;
     if (previous) {
-      const last = JSON.parse(previous.body);
       assert.equal(next.company, last.company.id, 'COMPANY_MISMATCH');
       if (boot && previous.version_no === next.version) {
         assert.equal(digest(last), digest(copy), 'POLICY_CONFLICT');
@@ -138,21 +157,26 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
       assert.ok(boot && !(await one(AUDIT, {}, tx)), 'MIGRATION_REQUIRED');
     }
     assert.equal(next.version, (previous?.version_no ?? 0) + 1, 'STALE_POLICY');
-    const changes = await checkReleases(
+    const changes = await checkReleases(copy, last, async (version) => {
+      const row = await one(POLICY, { version_no: version }, tx);
+      return row && JSON.parse(row.body);
+    });
+    const { body, changes: organizationChanges } = await baseStore.persist(
       copy,
-      previous && JSON.parse(previous.body),
-      async (version) => {
-        const row = await one(POLICY, { version_no: version }, tx);
-        return row && JSON.parse(row.body);
-      },
+      last,
+      previousBody,
+      tx,
+      preview,
+      meta,
     );
+    if (meta) assert.ok(organizationChanges.length, 'EMPTY_ORG_CHANGE');
     if (preview) {
       await publishArrays(db, one, tx, next.arrayRows, false, true);
-      return { version: next.version, changes };
+      return { version: next.version, changes, organizationChanges };
     }
     await db.insert(
       POLICY,
-      { name: String(next.version), version_no: next.version, body: JSON.stringify(copy) },
+      { name: String(next.version), version_no: next.version, body: JSON.stringify(body) },
       tx,
     );
     await publishArrays(db, one, tx, next.arrayRows);
@@ -450,6 +474,27 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
     };
   const transaction = (fn) =>
     db.transaction((ctx) => fn({ context: ctx }), context, { require: true });
+  async function editOrganization(operator, command, preview) {
+    let identity;
+    if (operator?.adminId) {
+      assert.ok(
+        typeof operator.adminId === 'string' &&
+          typeof operator.name === 'string' &&
+          operator.name.trim(),
+        'INVALID_OPERATOR',
+      );
+      identity = { adminId: operator.adminId, name: operator.name };
+    } else {
+      const who = session({ ...operator, tenant });
+      assert.ok(org.policy.organizationManagers?.includes(who.identity.post.id), 'ADMIN_REQUIRED');
+      identity = { ...who.directory(), appointment: who.reference('appointment')[0] };
+    }
+    const draft = await baseStore.prepare(org.policy, identity, command, preview);
+    if (draft.replay) return draft.replay;
+    if (preview) return publish(draft.policy, options, false, true, draft.meta);
+    org = await transaction((tx) => publish(draft.policy, tx, false, false, draft.meta));
+    return org.version;
+  }
   return {
     ...(org
       ? {
@@ -465,10 +510,19 @@ async function start(file, tenant, extra, clock, policy, registry, partners) {
             clock,
             digest,
           }),
+          organizationSnapshot: queued(() => structuredClone(org.policy)),
+          organizationHistory: queued(baseStore.history),
+          editOrganization: queued(editOrganization),
           activePosts: (actor) => org.activePosts(actor),
           directory: (actor) => session(actor).directory(),
           baseArrays: (actor) => session(actor).baseArrays(),
-          orgArray: (actor, key) => session(actor).reference(key),
+          orgArray: (actor, key) => {
+            const current = session(actor);
+            if (!Object.hasOwn(org.policy.baseAccess ?? {}, key)) return current.reference(key);
+            const allowed = current.baseArrays().find((a) => a.key === key);
+            assert.ok(allowed, 'ARRAY_FORBIDDEN');
+            return allowed.rows;
+          },
           menu: (actor) => session(actor).menu(),
           previewOrganization: queued((policy) => publish(policy, options, false, true)),
           publishOrganization: queued(async (policy) => {

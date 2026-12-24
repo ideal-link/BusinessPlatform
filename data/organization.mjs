@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileArrays } from './operations/arrays.mjs';
-import { baseArrays } from './operations/base-arrays.mjs';
+import { compileBaseAccess } from './operations/base-arrays.mjs';
 import { plain } from './units.mjs';
 
 // Compile one trusted publication, never a client-supplied role or department.
@@ -234,6 +234,12 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
     );
     assign(grant.post, grant);
   }
+  const baseView = compileBaseAccess(policy, depts, posts, trees, clock);
+  assert.ok(
+    Array.isArray(policy.organizationManagers ?? []) &&
+      (policy.organizationManagers ?? []).every((k) => posts.has(k)),
+    'INVALID_MANAGER',
+  );
   const businessArrays = compileArrays(policy, {
     depts,
     posts,
@@ -314,7 +320,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       user: [identity.user],
       department: deps.map((d) => ({ ...d, company: company.id, parent: depts.get(d.id).parent })),
       post: [post],
-      appointment: [appointment],
+      appointment: [{ ...appointment, department: department.id }],
       duty: assigned,
       function: [...new Set(pf.map((f) => functions.get(f.parent)))],
       postFunction: pf,
@@ -337,7 +343,7 @@ export function compileOrganization(policy, forms, tenant, clock, registry) {
       permission,
       arrays: businessArrays.forPost(post.id),
       reference,
-      baseArrays: () => baseArrays(version, records),
+      baseArrays: () => baseView(records, identity),
       menu: () => [...grants.keys()].map((key) => permission(key)?.form).filter(Boolean),
       directory: () => structuredClone({ ...identity, ancestors }),
     };

@@ -64,6 +64,7 @@ function compare(old, next) {
       replacement &&
         field.type === replacement.type &&
         field.unit === replacement.unit &&
+        field.target === replacement.target &&
         field.meaning === replacement.meaning &&
         (!field.retired || replacement.retired),
       'ARRAY_MIGRATION_REQUIRED',

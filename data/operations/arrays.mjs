@@ -159,7 +159,12 @@ export async function publishArrays(db, one, tx, rows, restore = false, preview 
     });
     if (restore) {
       assert.ok(
-        previous?.name === row.name &&
+        previous &&
+          previous.policy_version <= row.policy_version &&
+          isDeepStrictEqual(
+            { ...JSON.parse(previous.address), policy: row.policy_version },
+            JSON.parse(row.address),
+          ) &&
           isDeepStrictEqual(JSON.parse(previous.definition), JSON.parse(row.definition)),
         'ARRAY_RELEASE_MISMATCH',
       );
@@ -181,6 +186,12 @@ export async function publishArrays(db, one, tx, rows, restore = false, preview 
         previous.definition_key === row.definition_key && old.post.id === next.post.id,
         'ARRAY_ID_REUSED',
       );
+      // A new appointment or permission is not a new business definition.
+      if (
+        isDeepStrictEqual({ ...old, policy: next.policy }, next) &&
+        isDeepStrictEqual(JSON.parse(previous.definition), JSON.parse(row.definition))
+      )
+        continue;
     }
     if (!preview) await db.insert(ARRAY, row, tx);
   }

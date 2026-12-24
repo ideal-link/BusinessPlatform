@@ -44,7 +44,8 @@ function pagination({ limit = 30, offset = 0 }) {
   );
   return { limit, offset };
 }
-function source(arrays, plan, tenant) {
+function source(access, plan, tenant) {
+  const { arrays } = access;
   const ids = plan.arrayIds === undefined ? [plan.arrayId] : plan.arrayIds;
   assert.ok(
     distinct(ids) &&
@@ -53,45 +54,72 @@ function source(arrays, plan, tenant) {
       !(Object.hasOwn(plan, 'arrayIds') && Object.hasOwn(plan, 'arrayId')),
     'INVALID_ARRAY_SELECTION',
   );
-  const grants = ids.map((id) => arrays.get(id));
-  assert.ok(
-    grants.every((g) => g?.read.length),
-    'ARRAY_FORBIDDEN',
-  );
-  const { spec, independent } = grants[0].model;
-  assert.ok(
-    grants.every((g) => g.model.spec === spec),
-    'MIXED_DEFINITIONS',
-  );
+  // Bind a server-projected, already authorized set. JSON row keys are
+  // whitelisted against the schema, even for predicates and aggregations.
+  const isBase = ids.length === 1 && typeof ids[0] === 'string' && ids[0].startsWith('base:');
+  let spec, independent, field, table, params, filters;
   const events = plan.grain === 'actions';
-  assert.ok(events || (plan.grain === 'current' && !independent), 'INVALID_GRAIN');
-  const dimensions = events ? action : current;
-  const table = events ? ACTION : spec.object;
-  function field(key) {
-    assert.equal(typeof key, 'string', 'INVALID_FIELD');
-    if (key === '$definitionVersion') return { sql: dimensions[key], type: 'integer' };
-    if (Object.hasOwn(dimensions, key)) return { sql: dimensions[key], type: 'text' };
-    assert.ok(code(key) && grants.every((g) => g.read.includes(key)), 'UNIT_READ_FORBIDDEN');
-    // Unit keys are published codes only. The unique event+unit index yields at most
-    // one row. Never multiply an operation by its number of changed units.
-    const sql = events
-      ? `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
+  if (isBase) {
+    const base = access.baseArrays().find((a) => 'base:' + a.key === ids[0]);
+    assert.ok(base, 'ARRAY_FORBIDDEN');
+    assert.equal(plan.grain, 'current', 'INVALID_GRAIN');
+    spec = { key: ids[0] };
+    independent = false;
+    table = 'json_each(?)';
+    params = [JSON.stringify(base.rows)];
+    filters = ['1=1'];
+    const roles = {
+      user: { $user: 'id' },
+      appointment: { $user: 'user', $ownerDepartment: 'department', $ownerPost: 'post' },
+      post: { $ownerPost: 'id', $ownerDepartment: 'department' },
+      department: { $ownerDepartment: 'id' },
+      company: { $company: 'id' },
+    };
+    field = (key) => {
+      assert.ok(typeof key === 'string', 'INVALID_FIELD');
+      const k = roles[base.key]?.[key] ?? key;
+      assert.ok(code(k) && Object.hasOwn(base.fields, k), 'UNIT_READ_FORBIDDEN');
+      return { ...base.fields[k], sql: "json_extract(r.value, '$." + k + "')" };
+    };
+  } else {
+    const grants = ids.map((id) => arrays.get(id));
+    assert.ok(
+      grants.every((g) => g?.read.length),
+      'ARRAY_FORBIDDEN',
+    );
+    ({ spec, independent } = grants[0].model);
+    assert.ok(
+      grants.every((g) => g.model.spec === spec),
+      'MIXED_DEFINITIONS',
+    );
+
+    assert.ok(events || (plan.grain === 'current' && !independent), 'INVALID_GRAIN');
+    const dimensions = events ? action : current;
+    table = events ? ACTION : spec.object;
+    field = function (key) {
+      assert.equal(typeof key, 'string', 'INVALID_FIELD');
+      if (key === '$definitionVersion') return { sql: dimensions[key], type: 'integer' };
+      if (Object.hasOwn(dimensions, key)) return { sql: dimensions[key], type: 'text' };
+      assert.ok(code(key) && grants.every((g) => g.read.includes(key)), 'UNIT_READ_FORBIDDEN');
+      // Unit keys are published codes only. The unique event+unit index yields at most
+      // one row. Never multiply an operation by its number of changed units.
+      const sql = events
+        ? `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
       WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
       AND d.event_key=r.name AND d.unit_key='${key}')`
-      : Object.hasOwn(payment.fields, key)
-        ? `r."${key}"`
-        : `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
+        : Object.hasOwn(payment.fields, key)
+          ? `r."${key}"`
+          : `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
           WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
           AND d.matter_no=r.matter_no AND d.unit_key='${key}' ORDER BY d.sequence_no DESC LIMIT 1)`;
-    return { ...spec.fields[key], sql };
+      return { ...spec.fields[key], sql };
+    };
+
+    filters = ['r.organization_id = ?', 'r.org_array_id IN (' + ids.map(() => '?').join(',') + ')'];
+    params = [tenant, ...ids];
   }
   const { where = [] } = plan;
   assert.ok(Array.isArray(where) && where.length <= 16, 'INVALID_FILTER');
-  const filters = [
-    'r.organization_id = ?',
-    'r.org_array_id IN (' + ids.map(() => '?').join(',') + ')',
-  ];
-  const params = [tenant, ...ids];
   for (const filter of where) {
     assert.ok(only(filter, ['field', 'op', 'value']), 'INVALID_FILTER');
     const f = field(filter.field);
@@ -117,6 +145,7 @@ function source(arrays, plan, tenant) {
     spec,
     events,
     independent,
+    isBase,
     params,
     from: `FROM ${table} r WHERE ${filters.join(' AND ')}`,
   };
@@ -125,9 +154,10 @@ function source(arrays, plan, tenant) {
 function measure(src, item) {
   assert.ok(only(item, ['op', 'field']), 'INVALID_MEASURE');
   if (item.op === 'count' && item.field === undefined)
-    return { sql: 'COUNT(*)', unit: src.events ? '次' : '笔' };
+    return { sql: 'COUNT(*)', unit: src.isBase ? '条' : src.events ? '次' : '笔' };
   const f = src.field(item.field);
-  if (item.op === 'count') return { sql: `COUNT(${f.sql})`, unit: src.events ? '次' : '笔' };
+  if (item.op === 'count')
+    return { sql: `COUNT(${f.sql})`, unit: src.isBase ? '条' : src.events ? '次' : '笔' };
   assert.ok(
     ['integer', 'minutes'].includes(f.type) && ['sum', 'min', 'max'].includes(item.op),
     'INVALID_MEASURE',
@@ -209,12 +239,21 @@ export function createQueries({ db, tenant, session, queued }) {
         plan.select.length <= 48,
       'INVALID_SELECTION',
     );
-    const src = source(session(actor).arrays, plan, tenant);
+    const src = source(session(actor), plan, tenant);
     const select = [...new Set(['$event', ...plan.select])];
-    const fields = select.map((key) => src.field(key).sql + ' AS "' + key + '"');
-    const order = src.events
-      ? 'r.happened_at, r.org_array_id, r.matter_no, r.sequence_no, r.name'
-      : 'r.org_array_id, r.matter_no';
+    // A base row ordinal is a display key only. Do not join it to a real event.
+    const fields = select.map(
+      (key) =>
+        (src.isBase && key === '$event' ? 'CAST(r.key AS TEXT)' : src.field(key).sql) +
+        ' AS "' +
+        key +
+        '"',
+    );
+    const order = src.isBase
+      ? 'r.key'
+      : src.events
+        ? 'r.happened_at, r.org_array_id, r.matter_no, r.sequence_no, r.name'
+        : 'r.org_array_id, r.matter_no';
     return run(plan, `SELECT ${fields.join(', ')} ${src.from} ORDER BY ${order}`, src.params);
   }
 
@@ -229,14 +268,14 @@ export function createQueries({ db, tenant, session, queued }) {
         groupBy.length <= 6,
       'INVALID_PLAN',
     );
-    const { arrays } = session(actor);
+    const access = session(actor);
     const units = new Map();
     const inputs = sources.map((s) => {
       assert.ok(
         only(s, [...shape, 'measures']) && plain(s.measures) && Object.keys(s.measures).length,
         'INVALID_SOURCE',
       );
-      const src = source(arrays, s, tenant);
+      const src = source(access, s, tenant);
       const measures = new Map();
       for (const [key, item] of Object.entries(s.measures)) {
         assert.ok(

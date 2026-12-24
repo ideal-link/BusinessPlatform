@@ -1,7 +1,7 @@
 {
   "name": "@ideal-link/database",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -22,9 +22,9 @@
     "demo:facts": "node examples/facts.mjs",
     "explore": "node examples/explore.mjs",
     "test:facts": "node --test test/facts.test.mjs && node examples/facts.mjs --check",
-    "test:p0": "node --test test/operations.test.mjs test/facts.test.mjs test/sdk.test.mjs && node examples/payment.mjs --check && node examples/facts.mjs --check",
+    "test:p0": "node --test test/operations.test.mjs test/facts.test.mjs test/sdk.test.mjs test/base-arrays.test.mjs && node examples/payment.mjs --check && node examples/facts.mjs --check",
     "demo:sdk": "node examples/sdk.mjs",
-    "test:sdk": "node --test test/sdk.test.mjs"
+    "test:sdk": "node --test test/sdk.test.mjs test/base-arrays.test.mjs"
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",

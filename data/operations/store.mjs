@@ -84,50 +84,43 @@ export function createOperations({
     );
     if (!arrays.size) return [];
     const result = [];
-    let after;
-    do {
-      const rows = await find(
-        ARRAY,
-        {
-          policy_version: version,
-          org_array_id: inScope(arrays),
-          ...(after ? { name: { $gt: after } } : {}),
-        },
-        options,
-        { orderBy: order(['name']), limit: 100 },
+    const scope = version === identity.policy ? arrays : new Map();
+    if (version !== identity.policy) {
+      const release = await one('gwy_org_policy', { version_no: version }, options);
+      assert.ok(release, 'MISSING_POLICY_HISTORY');
+      for (const a of JSON.parse(release.body).arrays ?? [])
+        if (arrays.has(a.id)) scope.set(a.id, arrays.get(a.id));
+    }
+    // Resolve only releases actually present in this policy, including gaps.
+    const selected = await releaseBatch([...scope.keys()].map((id) => [id, version]));
+    for (const [id, grant] of [...scope].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const row = selected.get(id + '/' + version);
+      const spec = JSON.parse(row.definition);
+      const fields = Object.fromEntries(
+        Object.entries(spec.fields).filter(([key]) => grant.read.includes(key)),
       );
-      for (const row of rows) {
-        const grant = arrays.get(row.org_array_id),
-          spec = JSON.parse(row.definition);
-        const fields = Object.fromEntries(
-          Object.entries(spec.fields).filter(([key]) => grant.read.includes(key)),
-        );
-        const active = version === identity.policy;
-        if (!active && !grant.read.length) continue;
-        result.push({
-          address: JSON.parse(row.address),
-          label: spec.label,
-          independent: !!grant.model.independent,
-          fields,
-          writeFields: active
-            ? Object.fromEntries(grant.write.map((k) => [k, spec.fields[k]]))
-            : {},
-          actions: active
-            ? Object.fromEntries(
-                grant.actions.map((k) => {
-                  const rule = spec.actions[k];
-                  return [k, { ...rule, write: rule.write.filter((u) => grant.write.includes(u)) }];
-                }),
-              )
-            : {},
-        });
-      }
-      after = rows.length === 100 ? rows.at(-1).name : null;
-    } while (after);
+      const active = version === identity.policy;
+      if (!active && !grant.read.length) continue;
+      result.push({
+        address: { ...JSON.parse(row.address), policy: version },
+        label: spec.label,
+        independent: !!grant.model.independent,
+        fields,
+        writeFields: active ? Object.fromEntries(grant.write.map((k) => [k, spec.fields[k]])) : {},
+        actions: active
+          ? Object.fromEntries(
+              grant.actions.map((k) => {
+                const rule = spec.actions[k];
+                return [k, { ...rule, write: rule.write.filter((u) => grant.write.includes(u)) }];
+              }),
+            )
+          : {},
+      });
+    }
     return result;
   }
 
-  // One row per organization release, including gaps before a unit was added.
+  // One row per definition/address change, including older releases without this unit.
   // The historical label never confers permission to read the field today.
   async function unitHistory(actor, arrayId, key, beforePolicy) {
     const current = session(actor);
@@ -165,13 +158,48 @@ export function createOperations({
     return { rows, next: records.length > 50 ? rows.at(-1).policyVersion : null };
   }
 
-  // One batch for a page, even when the labels/actions have changed since the event.
+  async function releaseAt(id, version, tx) {
+    const row = await one(ARRAY, { org_array_id: id, policy_version: { $lte: version } }, tx, {
+      orderBy: [{ field: 'policy_version', order: 'desc' }],
+    });
+    assert.ok(row, 'MISSING_DEFINITION');
+    return row;
+  }
+  // Look up the last effective release per address using the tenant/array/version
+  // index. One read for the page even if many policy versions share one release.
+  async function releaseBatch(pairs) {
+    const rows = await db
+      .getDriverForObject(ARRAY)
+      .getKnex()
+      .raw(
+        `
+     SELECT json_extract(j.value,'$[0]') || '/' || json_extract(j.value,'$[1]') AS addr,
+            a.definition,a.address
+     FROM json_each(?) j JOIN ${ARRAY} a ON a.organization_id=? AND a.org_array_id=json_extract(j.value,'$[0]')
+       AND a.policy_version=(SELECT MAX(b.policy_version) FROM ${ARRAY} b
+         WHERE b.organization_id=a.organization_id AND b.org_array_id=a.org_array_id
+           AND b.policy_version<=json_extract(j.value,'$[1]'))`,
+        [JSON.stringify(pairs), tenant],
+      );
+    assert.equal(rows.length, pairs.length, 'MISSING_DEFINITION');
+    return new Map(rows.map((row) => [row.addr, row]));
+  }
   async function definitionsAt(addresses, tx) {
-    const keys = [...new Set(addresses.map((a) => a.array.id + '/' + a.policy))];
-    if (!keys.length) return new Map();
-    const rows = await find(ARRAY, { name: { $in: keys } }, tx, { limit: keys.length });
-    assert.equal(rows.length, keys.length, 'MISSING_DEFINITION');
-    return new Map(rows.map((r) => [r.name, JSON.parse(r.definition)]));
+    if (tx !== options) {
+      const a = addresses[0];
+      return new Map([
+        [
+          a.array.id + '/' + a.policy,
+          JSON.parse((await releaseAt(a.array.id, a.policy, tx)).definition),
+        ],
+      ]);
+    }
+    const pairs = new Map(
+      addresses.map((a) => [a.array.id + '/' + a.policy, [a.array.id, a.policy]]),
+    );
+    if (!pairs.size) return new Map();
+    const rows = await releaseBatch([...pairs.values()]);
+    return new Map([...rows].map(([id, r]) => [id, JSON.parse(r.definition)]));
   }
 
   // This is the common write boundary. The optional projection never supplies
@@ -259,6 +287,18 @@ export function createOperations({
         version,
         'STALE_DEFINITION',
       );
+    }
+    let visible;
+    for (const [k, value] of Object.entries(values)) {
+      const target = spec.fields[k].target;
+      if (target) {
+        visible ??= current.baseArrays();
+        const source = visible.find((a) => a.key === target);
+        assert.ok(
+          source?.fields.id && source.fields.name && source.rows.some((r) => r.id === value),
+          'REFERENCE_FORBIDDEN',
+        );
+      }
     }
     const fingerprint = digest({ user: identity.user.id, post: identity.post.id, cmd });
     return transaction(async (tx) => {
@@ -508,6 +548,30 @@ export function createOperations({
   }
 
   return {
+    catalog: queued(async (actor) => {
+      const business = (await directory(actor)).map((a) => ({
+        kind: 'business',
+        id: a.address.array.id,
+        label: a.address.array.name,
+        fields: a.fields,
+        writeFields: a.writeFields,
+        actions: a.actions,
+        version: a.address.array.version,
+      }));
+      const base = session(actor)
+        .baseArrays()
+        .map((a) => ({
+          kind: 'base',
+          id: 'base:' + a.key,
+          label: a.label,
+          fields: a.fields,
+          writeFields: {},
+          actions: {},
+          version: a.policy,
+          scope: a.scope,
+        }));
+      return [...business, ...base];
+    }),
     arrayDirectory: queued(directory),
     unitHistory: queued(unitHistory),
     ...createQueries({ db, tenant, session, queued }),

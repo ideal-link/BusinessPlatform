@@ -1,6 +1,7 @@
 import { payment, paymentChanges } from './payment.mjs';
 
-export const ARRAY = 'gwy_org_array',
+export const BASE = 'gwy_base_revision',
+  ARRAY = 'gwy_org_array',
   ACTION = 'gwy_operation',
   CHANGE = 'gwy_unit_change';
 export const definitions = new Map([[payment.key, { spec: payment, transition: paymentChanges }]]);
@@ -26,7 +27,20 @@ const address = {
   matter_no: text('事项号'),
 };
 export const operationalModels = {
-  [ARRAY]: object('组织数组', '每次组织发布，每个实例一行', {
+  [BASE]: object('组织基础数组修订', '每个有变化的基础对象一行', {
+    name: key('修订编号'),
+    base_kind: text('数组'),
+    entity_key: text('对象键', 160),
+    policy_version: integer('生效版本'),
+    kind: text('动作'),
+    changed_at: text('记录时间'),
+    operator_info: json('经办身份'),
+    reason: text('事由', 300),
+    request_key: text('请求号'),
+    fingerprint: text('命令摘要'),
+    payload: json('前后值'),
+  }),
+  [ARRAY]: object('组织数组', '每个实例的定义或地址发生变化时一行', {
     name: key('实例版本键'),
     org_array_id: text('实例编码'),
     policy_version: integer('组织版本'),
@@ -63,6 +77,11 @@ export const operationalModels = {
   }),
 };
 export const operationalIndexes = {
+  [BASE]: [
+    index('ux_base_revision', ['base_kind', 'entity_key', 'policy_version'], true),
+    index('ix_base_request', ['request_key']),
+    index('ix_base_history', ['policy_version', 'name']),
+  ],
   [ARRAY]: [index('ux_array_release', ['org_array_id', 'policy_version'], true)],
   [ACTION]: [
     index('ux_matter_event', ['org_array_id', 'matter_no', 'sequence_no'], true),
