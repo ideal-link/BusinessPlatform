@@ -11,6 +11,7 @@ import { catalog, compileObjects, STAFF, DOC, EVENT, AUDIT, RELEASE } from './ca
 import { bindings, publishForms, decodeForm, project, projectForm } from './forms.mjs';
 import { POLICY, SHIPPING, RECEIPT } from './catalog.mjs';
 import { compileOrganization, producer, matches } from './organization.mjs';
+import { eventJournal } from './operations/events.mjs';
 import { createOperations } from './operations/store.mjs';
 import { checkReleases } from './operations/releases.mjs';
 import { organizationStore } from './operations/organization-store.mjs';
@@ -127,8 +128,9 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
     db.find(object, { ...spec, where: { ...where, organization_id: tenant } }, tx);
   const one = async (object, where, tx, spec) =>
     (await find(object, where, tx, { ...spec, limit: 1 }))[0];
+  const journal = eventJournal({ db, one, find, tenant, clock, options });
   const baseStore = organizationStore({ db, one, find, digest, clock, options });
-  async function publish(policy, tx, boot = false, preview = false, meta) {
+  async function publish(policy, tx, boot = false, preview = false, meta, request) {
     const previous = await one(POLICY, {}, tx, {
       orderBy: [{ field: 'version_no', order: 'desc' }],
     });
@@ -180,6 +182,38 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
       tx,
     );
     await publishArrays(db, one, tx, next.arrayRows);
+    if (previous) {
+      const operator = meta?.operator;
+      const principal = operator?.user
+        ? { userId: operator.user.id, postId: operator.post.id }
+        : { adminId: operator?.adminId ?? request?.adminId ?? 'system' };
+      const entries = organizationChanges.map(({ kind, id, action, before, after }) => ({
+        kind,
+        id,
+        action,
+        ...(kind === 'appointment'
+          ? { userId: (after ?? before).user, postId: (after ?? before).post }
+          : {}),
+      }));
+      const type = entries.some((c) => c.kind === 'appointment')
+        ? 'organization.appointment.changed'
+        : entries.length
+          ? 'organization.changed'
+          : 'configuration.published';
+      await journal.append(
+        tx,
+        next.company,
+        principal,
+        request,
+        type,
+        next.version,
+        meta?.requestId ?? 'policy/' + next.version,
+        {
+          changes: entries,
+          definitions: changes.map((c) => c.definition),
+        },
+      );
+    }
     return next;
   }
   // Pin the complete field definitions once. New labels or organization extensions
@@ -474,7 +508,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
     };
   const transaction = (fn) =>
     db.transaction((ctx) => fn({ context: ctx }), context, { require: true });
-  async function editOrganization(operator, command, preview) {
+  async function editOrganization(operator, command, preview, request) {
     let identity;
     if (operator?.adminId) {
       assert.ok(
@@ -492,13 +526,19 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
     const draft = await baseStore.prepare(org.policy, identity, command, preview);
     if (draft.replay) return draft.replay;
     if (preview) return publish(draft.policy, options, false, true, draft.meta);
-    org = await transaction((tx) => publish(draft.policy, tx, false, false, draft.meta));
+    org = await transaction((tx) => publish(draft.policy, tx, false, false, draft.meta, request));
     return org.version;
   }
   return {
     ...(org
       ? {
+          readEvents: queued(journal.read),
+          eventCheckpoint: queued(journal.checkpoint),
+          ackEvent: queued((name, sequence) =>
+            transaction((tx) => journal.acknowledge(tx, name, sequence)),
+          ),
           ...createOperations({
+            journal,
             db,
             tenant,
             session,
@@ -525,8 +565,8 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
           },
           menu: (actor) => session(actor).menu(),
           previewOrganization: queued((policy) => publish(policy, options, false, true)),
-          publishOrganization: queued(async (policy) => {
-            org = await transaction((tx) => publish(policy, tx));
+          publishOrganization: queued(async (policy, request) => {
+            org = await transaction((tx) => publish(policy, tx, false, false, undefined, request));
             return org.version;
           }),
           exportRows: queued((actor, key, page) => listPage(authorize(actor, key, 'export'), page)),

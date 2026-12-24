@@ -63,6 +63,7 @@ const activeFilter = {
 const order = (fields) => fields.map((field) => ({ field, order: 'asc' }));
 
 export function createOperations({
+  journal,
   db,
   session,
   queued,
@@ -204,7 +205,18 @@ export function createOperations({
 
   // This is the common write boundary. The optional projection never supplies
   // identity, policy, timestamps, or permissions. A bare action needs no number.
-  async function append(tx, current, grant, cmd, fingerprint, now, address, changes, projection) {
+  async function append(
+    tx,
+    request,
+    current,
+    grant,
+    cmd,
+    fingerprint,
+    now,
+    address,
+    changes,
+    projection,
+  ) {
     const { identity } = current;
     const { action, requestId } = cmd;
     const { before, state } = projection ?? {};
@@ -254,10 +266,26 @@ export function createOperations({
         tx,
       );
     }
+    await journal.append(
+      tx,
+      identity.company.id,
+      { userId: identity.user.id, postId: identity.post.id },
+      request,
+      projection ? 'matter.operated' : 'fact.recorded',
+      identity.policy,
+      requestId,
+      {
+        arrayId: grant.id,
+        action,
+        definitionVersion: address.array.version,
+        fields: Object.keys(changes),
+        ...(projection ? { version: projection.sequence_no } : {}),
+      },
+    );
     return publicResult(event);
   }
 
-  async function submit(actor, cmd, independent) {
+  async function submit(actor, cmd, independent, request) {
     const keys = ['arrayId', 'requestId', 'action', 'values', 'definitionVersion'];
     if (!independent) keys.push('number', 'expectedVersion');
     assert.ok(only(cmd, keys), 'INVALID_OPERATION');
@@ -312,6 +340,7 @@ export function createOperations({
         checkVersion(spec.version);
         return append(
           tx,
+          request,
           current,
           grant,
           cmd,
@@ -354,6 +383,7 @@ export function createOperations({
 
       return append(
         tx,
+        request,
         current,
         grant,
         cmd,
@@ -575,8 +605,8 @@ export function createOperations({
     arrayDirectory: queued(directory),
     unitHistory: queued(unitHistory),
     ...createQueries({ db, tenant, session, queued }),
-    operate: queued((actor, cmd) => submit(actor, cmd, false)),
-    recordFact: queued((actor, cmd) => submit(actor, cmd, true)),
+    operate: queued((actor, cmd, request) => submit(actor, cmd, false, request)),
+    recordFact: queued((actor, cmd, request) => submit(actor, cmd, true, request)),
     getMatter: queued(getMatter),
     listOperations: queued(events),
     paymentTotals: queued(totals),

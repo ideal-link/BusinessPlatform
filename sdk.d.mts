@@ -252,7 +252,59 @@ export interface Client {
   ): Promise<Page<Values & { $event: string }>>;
   combine(plan: Plan): Promise<Page<Values> & { units: Record<string, string> }>;
 }
+export type RequestIds = Readonly<{ requestId: string; traceId: string }>;
+export type PostPrincipal = Readonly<{ userId: string; postId: string }>;
+export type AdminPrincipal = Readonly<{ adminId: string }>;
+export type RequestContext = RequestIds &
+  Readonly<{ tenantId: string; companyId: string }> &
+  (AdminPrincipal | PostPrincipal);
+export type PlatformEvent = {
+  schemaVersion: 1;
+  eventId: string;
+  sequence: number;
+  at: string;
+  context: RequestContext;
+  commandId: string;
+  organizationVersion: number;
+} & (
+  | {
+      type: 'organization.appointment.changed' | 'organization.changed' | 'configuration.published';
+      data: {
+        changes: Array<{
+          kind: BaseKind;
+          id: string;
+          action: string;
+          userId?: string;
+          postId?: string;
+        }>;
+        definitions: string[];
+      };
+    }
+  | {
+      type: 'fact.recorded' | 'matter.operated';
+      data: {
+        arrayId: string;
+        action: string;
+        definitionVersion: number;
+        fields: string[];
+        version?: number;
+      };
+    }
+);
+export type EventQuery = { after?: number; limit?: number; traceId?: string };
+export type EventAck = 'applied' | 'duplicate';
+export type EventHandler = (event: PlatformEvent) => EventAck | Promise<EventAck>;
+export interface EventSource {
+  read(query?: EventQuery): Promise<Page<PlatformEvent>>;
+  checkpoint(consumer: string): Promise<number>;
+  consume(
+    consumer: string,
+    handler: EventHandler,
+    limit?: number,
+  ): Promise<{ count: number; position: number; hasMore: boolean }>;
+}
 export interface Database {
+  readonly events: EventSource;
   organization: {
     definitions(): Array<{ key: string; label: string; fields: Record<string, string> }>;
     snapshot(): Promise<Organization>;
@@ -263,9 +315,13 @@ export interface Database {
       operator: AdminIdentity,
       command: OrganizationCommand,
     ): ReturnType<Database['previewOrganization']>;
-    execute(operator: AdminIdentity, command: OrganizationCommand): Promise<number>;
+    execute(
+      operator: AdminIdentity,
+      command: OrganizationCommand,
+      context?: RequestContext,
+    ): Promise<number>;
   };
-  forActor(identity: { userId: string; postId: string }): Client;
+  forActor(identity: PostPrincipal, context?: RequestContext): Client;
   previewOrganization(next: Organization): Promise<{
     version: number;
     organizationChanges: OrganizationChange[];
@@ -278,7 +334,7 @@ export interface Database {
       arrays: string[];
     }[];
   }>;
-  publishOrganization(next: Organization): Promise<number>;
+  publishOrganization(next: Organization, context?: RequestContext): Promise<number>;
   close(): Promise<void>;
 }
 export function openDatabase(options: {

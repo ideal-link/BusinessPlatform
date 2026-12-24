@@ -1,11 +1,13 @@
 // The server opens one tenant handle. Request handlers receive only a post-bound
 // client. The layer resolves membership and grants again on every operation.
+import { bindContext, subscriptionHost } from './data/operations/events.mjs';
 import { schemas } from './data/operations/base-arrays.mjs';
 import assert from 'node:assert/strict';
 import { openDataLayer } from './data/service.mjs';
 
 export async function openDatabase({ directory, tenant, organization, resume = false }) {
   assert.ok(organization, 'ORGANIZATION_REQUIRED');
+  const company = organization.company?.id;
   const layer = await openDataLayer({
     directory,
     tenant,
@@ -23,9 +25,19 @@ export async function openDatabase({ directory, tenant, organization, resume = f
       snapshot: layer.organizationSnapshot,
       history: layer.organizationHistory,
       preview: (operator, cmd) => layer.editOrganization(operator, cmd, true),
-      execute: (operator, cmd) => layer.editOrganization(operator, cmd, false),
+      execute: async (operator, cmd, request) =>
+        layer.editOrganization(
+          operator,
+          cmd,
+          false,
+          request === undefined ? undefined : bindContext(request, tenant, company, operator),
+        ),
     }),
-    forActor({ userId, postId }) {
+    forActor({ userId, postId }, context) {
+      const request =
+        context === undefined
+          ? undefined
+          : bindContext(context, tenant, company, { userId, postId });
       const actor = Object.freeze({ tenant, userId, postId });
       layer.directory(actor);
       return Object.freeze({
@@ -35,8 +47,8 @@ export async function openDatabase({ directory, tenant, organization, resume = f
         catalog: async () => layer.catalog(actor),
         baseArrays: () => layer.baseArrays(actor),
         arrayDirectory: (version) => layer.arrayDirectory(actor, version),
-        recordFact: (command) => layer.recordFact(actor, command),
-        operate: (command) => layer.operate(actor, command),
+        recordFact: (command) => layer.recordFact(actor, command, request),
+        operate: (command) => layer.operate(actor, command, request),
         getMatter: (arrayId, number, version) => layer.getMatter(actor, arrayId, number, version),
         paymentTotals: (arrayId) => layer.paymentTotals(actor, arrayId),
         listOperations: (query) => layer.listOperations(actor, query),
@@ -45,7 +57,19 @@ export async function openDatabase({ directory, tenant, organization, resume = f
       });
     },
     previewOrganization: layer.previewOrganization,
-    publishOrganization: layer.publishOrganization,
-    close: layer.close,
+    publishOrganization: async (policy, request) => {
+      if (request !== undefined)
+        assert.ok(
+          typeof request?.adminId === 'string' && request.adminId.trim(),
+          'INVALID_REQUEST_CONTEXT',
+        );
+      return layer.publishOrganization(
+        policy,
+        request === undefined
+          ? undefined
+          : bindContext(request, tenant, company, { adminId: request.adminId }),
+      );
+    },
+    ...subscriptionHost(layer),
   });
 }

@@ -1,6 +1,8 @@
 import { payment, paymentChanges } from './payment.mjs';
 
-export const BASE = 'gwy_base_revision',
+export const JOURNAL = 'gwy_platform_event',
+  CURSOR = 'gwy_event_cursor',
+  BASE = 'gwy_base_revision',
   ARRAY = 'gwy_org_array',
   ACTION = 'gwy_operation',
   CHANGE = 'gwy_unit_change';
@@ -27,6 +29,16 @@ const address = {
   matter_no: text('事项号'),
 };
 export const operationalModels = {
+  [JOURNAL]: object('平台事件', '每次提交一条通知', {
+    name: key('事件编号'),
+    position_no: integer('投递顺序'),
+    trace_key: text('追踪编号', 96),
+    body: json('事件信封'),
+  }),
+  [CURSOR]: object('平台事件消费进度', '每个订阅者一个确认位置', {
+    name: key('订阅者'),
+    position_no: integer('最后确认位置'),
+  }),
   [BASE]: object('组织基础数组修订', '每个有变化的基础对象一行', {
     name: key('修订编号'),
     base_kind: text('数组'),
@@ -77,6 +89,11 @@ export const operationalModels = {
   }),
 };
 export const operationalIndexes = {
+  [JOURNAL]: [
+    index('ux_platform_event_position', ['position_no'], true),
+    index('ix_platform_event_trace', ['trace_key', 'position_no']),
+  ],
+  [CURSOR]: [index('ux_event_consumer', ['name'], true)],
   [BASE]: [
     index('ux_base_revision', ['base_kind', 'entity_key', 'policy_version'], true),
     index('ix_base_request', ['request_key']),

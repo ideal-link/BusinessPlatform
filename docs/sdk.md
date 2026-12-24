@@ -1,6 +1,6 @@
 # 在业务系统接入公务云数据 SDK
 
-`@ideal-link/database` 0.5.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务和 SQLite WASM。
+`@ideal-link/database` 0.6.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务和 SQLite WASM。
 
 ## 先试跑一次
 
@@ -21,7 +21,7 @@ npm run demo:payment
 
 ```bash
 npm pack ../Database
-npm install ./ideal-link-database-0.5.0.tgz
+npm install ./ideal-link-database-0.6.0.tgz
 node ./node_modules/@ideal-link/database/examples/sdk.mjs
 ```
 
@@ -178,3 +178,45 @@ next.paymentExtension = {
 把合同号写权显式加到企业、经办部门及出纳岗位，保留原有支付动作所需写权。读权另行分配。原款项沿用发起时的定义版本，继续按当前岗位权限校验。查看已有单据时从 `getMatter(...).address.array.version` 取得该版本。新单使用新规则。
 
 款项核心字段用固定类型的业务表。独立清点和款项扩展字段继续由 ObjectStack 管理事件和数元变化，读取时按版本和稳定键解释。扩展字段仅支持在发起、核定、复核或实付中的一个动作写入一次。此版本不提供自动类型迁移、历史批量回填、任意物理表变更或银行支付。先备份并在测试副本上完成升级演练。
+
+## 请求上下文与平台事件
+
+服务端从已确认的会话和当前企业构造上下文。不要透传浏览器声明的租户、权限或操作者。每次调用使用新的 requestId，同一条调用链共享 traceId。两者为 1 到 96 位字母、数字或 `_.:-`。组织命令和业务命令中的 requestId 仍是重试时保持不变的幂等键，在平台事件中称为 commandId。岗位动作的 commandId 可作为原始操作的 eventId 回查，平台投递去重则使用平台事件自己的 eventId。
+
+```ts
+import { randomUUID } from 'node:crypto'
+const actor = { userId: 'lin', postId: 'buyer' }
+const context = { tenantId: 'test', companyId: 'builder',
+  ...actor, requestId: randomUUID(), traceId: randomUUID() }
+const client = db.forActor(actor, context)
+await client.recordFact({ requestId: 'delivery_001', arrayId: 'goods-A',
+  definitionVersion: 1, action: 'check', values: { quantity: 12 } })
+const page = await db.events.read({ traceId: context.traceId, limit: 20 })
+```
+
+示例假定以租户 test、示例企业 builder 的第一版配置打开 db。SDK 会核对身份和企业，逐次检查任职与授权。管理命令使用 `db.organization.execute(operator, command, context)`，配置发布使用 `db.publishOrganization(next, context)`。平台管理员上下文用 adminId 代替 userId 和 postId。发布接口属于受信任的服务端，调用前须确认管理权限。旧调用省略上下文时 SDK 自动补编号，未指定操作者的配置发布记为 system。
+
+| 事件类型 | 何时写入 |
+| --- | --- |
+| organization.appointment.changed | 同一命令内的离岗、上岗及伴随调整合成一条，见 data.changes |
+| organization.changed | 其余组织变更 |
+| configuration.published | 没有组织变动的配置发布，包括授权调整，按 organizationVersion 找对应版本 |
+| fact.recorded | 一次独立登记 |
+| matter.operated | 一次事项办理，附办理版本 |
+
+事件记录身份、版本、动作及变更键等元数据，不复制数元值。授权按当前版本同步生效。初始化配置、预览、取数、幂等重放和事务回滚均不追加事件。升级时保留旧业务数据，从升级后的新提交开始记录平台事件，不补造旧事件。事件日志 gwy_platform_event 和订阅进度 gwy_event_cursor 由 ObjectStack 管理，与原加班示例的发件箱分开。
+
+### 订阅与恢复
+
+仅服务端 db 持有事件接口，岗位 client 无此能力。`read({ after, limit, traceId })` 按序号递增读取，每页 1 至 100 条，下一页用返回的 next 作为 after，null 表示已读完。读取不推进订阅进度。
+
+```ts
+// applyOnce 在订阅方将 eventId 去重记录和自己的业务变更一起提交。
+const batch = await db.events.consume('audit.v1', async event => {
+  const applied = await applyOnce(event.eventId, event)
+  return applied ? 'applied' : 'duplicate'
+}, 50)
+const position = await db.events.checkpoint('audit.v1')
+```
+
+每个订阅名独立，从第一条开始。每次 consume 处理一批，hasMore 为真时继续拉取。回调在写事务和 SDK 串行队列外运行。仅明确返回 applied 或 duplicate 才推进该条进度。异常中止本批，下一次使用原名从首条未确认事件继续。同名并发消费会被拒绝。消费成功到确认落库之间崩溃可能重复投递，按至少一次处理。应用负责启动、唤醒及失败重试，BusinessPlatform 已提供进程内调度。现阶段每份数据库由单进程持有，无跨进程抢占或自动清理。停机时先停调度，再 await db.close()。
