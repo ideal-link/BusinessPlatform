@@ -1,0 +1,6 @@
+[
+  {"key":"gwy_shift_extra","label":"外勤工时","version":1,
+   "tags":[["employee","employee","员工",true],["work_day","day","工作日",true],["minutes","minutes","外勤时长",true]]},
+  {"key":"gwy_shift_extra","label":"外勤与路途","version":2,
+   "tags":[["employee","employee","员工",true],["work_day","day","工作日",true],["minutes","minutes","作业时长",true],["travel","minutes","往返时长"]]}
+]

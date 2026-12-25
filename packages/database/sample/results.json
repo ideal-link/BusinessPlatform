@@ -1,0 +1,163 @@
+{
+  "node": "v24.24.0",
+  "steps": [
+    {
+      "case": "草稿、待审不入账，跳过提交直接核定被拒绝",
+      "actual": []
+    },
+    {
+      "case": "第二行超出申请值，第一行也回滚",
+      "actual": {
+        "state": "pending",
+        "revision": 0,
+        "minutes": [
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "case": "在事件写入后抛错，主单、明细、事件共同回滚",
+      "actual": {
+        "state": "pending",
+        "revision": 0,
+        "minutes": [
+          0,
+          0
+        ],
+        "events": 0
+      }
+    },
+    {
+      "case": "核定后按部门和工作月汇总",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120
+        }
+      ]
+    },
+    {
+      "case": "事件重复投递",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120
+        }
+      ]
+    },
+    {
+      "case": "同一事件号下不同内容被拒绝",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120
+        }
+      ]
+    },
+    {
+      "case": "消费端停机期间业务已更正，重开两库后下游仍保留前次值",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120
+        }
+      ]
+    },
+    {
+      "case": "消费端第二行校验失败，整批回滚",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 120
+        }
+      ]
+    },
+    {
+      "case": "分页补消费，旧值被新版本替换",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 135
+        }
+      ]
+    },
+    {
+      "case": "第二个部门独立汇总",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "A",
+          "period": "2026-04",
+          "minutes": 135
+        },
+        {
+          "tenant": "demo",
+          "department": "B",
+          "period": "2026-04",
+          "minutes": 60
+        }
+      ]
+    },
+    {
+      "case": "撤销 A 单后只剩 B 部门的有效工时",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "B",
+          "period": "2026-04",
+          "minutes": 60
+        }
+      ]
+    },
+    {
+      "case": "空库倒序重放，旧版本没有恢复已撤销的工时",
+      "actual": [
+        {
+          "tenant": "demo",
+          "department": "B",
+          "period": "2026-04",
+          "minutes": 60
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "tenant": "demo",
+      "doc": "OT-A",
+      "revision": 1,
+      "state": "approved"
+    },
+    {
+      "tenant": "demo",
+      "doc": "OT-A",
+      "revision": 2,
+      "state": "approved"
+    },
+    {
+      "tenant": "demo",
+      "doc": "OT-A",
+      "revision": 3,
+      "state": "cancelled"
+    },
+    {
+      "tenant": "demo",
+      "doc": "OT-B",
+      "revision": 1,
+      "state": "approved"
+    }
+  ]
+}

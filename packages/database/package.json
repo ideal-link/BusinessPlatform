@@ -1,0 +1,54 @@
+{
+  "name": "@ideal-link/database",
+  "private": true,
+  "version": "0.6.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node verify.mjs && node phase2/verify.mjs && node --test test/*.test.mjs",
+    "test:base": "node verify.mjs",
+    "test:history": "node phase2/verify.mjs",
+    "bench": "node bench/lists.mjs && node bench/olap.mjs",
+    "bench:lists": "node bench/lists.mjs",
+    "bench:olap": "node bench/olap.mjs",
+    "test:layer": "node --test test/*.test.mjs",
+    "demo": "node examples/run.mjs",
+    "legacy:check": "node examples/inspect.mjs",
+    "demo:org": "node examples/collaboration.mjs",
+    "test:org": "node --test test/organization.test.mjs",
+    "demo:payment": "node examples/payment.mjs",
+    "demo:facts": "node examples/facts.mjs",
+    "explore": "node examples/explore.mjs",
+    "test:facts": "node --test test/facts.test.mjs && node examples/facts.mjs --check",
+    "test:p0": "node --test test/operations.test.mjs test/facts.test.mjs test/sdk.test.mjs test/base-arrays.test.mjs test/events.test.mjs && node examples/payment.mjs --check && node examples/facts.mjs --check",
+    "demo:sdk": "node examples/sdk.mjs",
+    "test:sdk": "node --test test/sdk.test.mjs test/base-arrays.test.mjs test/events.test.mjs"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "2.0.1-r.1",
+    "@objectstack/driver-sqlite-wasm": "19.0.0",
+    "@objectstack/objectql": "19.0.0",
+    "@objectstack/spec": "19.0.0"
+  },
+  "description": "Server-side organization and business data SDK powered by ObjectStack",
+  "exports": {
+    ".": {
+      "types": "./sdk.d.mts",
+      "import": "./sdk.mjs"
+    }
+  },
+  "types": "./sdk.d.mts",
+  "files": [
+    "sdk.mjs",
+    "sdk.d.mts",
+    "business.mjs",
+    "data/",
+    "phase2/catalog.mjs",
+    "phase2/reference.mjs",
+    "phase2/*.sql",
+    "docs/sdk.md",
+    "examples/sdk.mjs"
+  ]
+}

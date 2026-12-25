@@ -1,0 +1,222 @@
+# 在业务系统接入公务云数据 SDK
+
+`@ideal-link/database` 0.6.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务和 SQLite WASM。
+
+## 先试跑一次
+
+在 Database 仓库根目录执行以下命令。
+
+```bash
+npm ci --ignore-scripts
+npm run demo:sdk
+npm run test:sdk
+npm run demo:payment
+```
+
+[独立示例](../examples/sdk.mjs) 只从包名导入 SDK，临时数据在示例结束后删除。甲项目材料员在 V1 清点 12 件。管理员发布 V2，把“清点数量”改名为“实收数量”，新增必填的“批次”。再录 8 件和批次 B02。经理看到旧批次为 null，跨版本合计 20 件。
+
+## 在另一个项目安装
+
+将 Database 和业务后端放在同一上级目录。以下命令在业务后端目录执行。
+
+```bash
+npm pack ../Database
+npm install ./ideal-link-database-0.6.0.tgz
+node ./node_modules/@ideal-link/database/examples/sdk.mjs
+```
+
+有私有仓库读取权限的团队也可用 Git 依赖。在命令中把 COMMIT 换成经过验证的完整提交号，并提交业务项目的锁文件。
+
+```bash
+npm install 'git+ssh://git@github.com/ideal-link/Database.git#COMMIT'
+```
+
+包没有发布到公共 npm。业务前端只请求自己的 BFF。当前应由一个服务进程持有企业数据文件。多个 BFF 实例需要访问同一企业时，集中在一处数据服务打开文件，其他实例通过内部接口访问。仓库尚未提供独立的 HTTP 服务或分布式写入协调。
+
+## 业务开发人员怎么调用
+
+从示例的 `config()` 了解组织配置的最低要求。实际部署由平台提供已发布的组织版本。每个租户在启动时打开一次，进程关闭时执行 `await db.close()`。首次启动使用组织版本 1。设置 `resume: true` 后，重启会核对企业编码并使用库中最后一次成功发布的版本。默认严格模式需要提供当前完整配置，或显式发布下一版。
+
+```ts
+import { openDatabase, type Organization } from '@ideal-link/database';
+
+export async function start(organization: Organization) {
+  const db = await openDatabase({ directory: './storage', tenant: 'site', organization, resume: true });
+  return {
+    // userId 来自认证会话。postId 是用户选择的岗位，服务端逐次校验任职。
+    async receive(userId: string, postId: string, requestId: string, quantity: number, batch: string) {
+      const client = db.forActor({ userId, postId });
+      return client.recordFact({
+        arrayId: 'goods-A', action: 'check', requestId, definitionVersion: 2,
+        values: { quantity, batch },
+      });
+    },
+    async report(userId: string, postId: string) {
+      const client = db.forActor({ userId, postId });
+      return client.combine({ sources: [{
+        arrayId: 'goods-A', grain: 'actions',
+        measures: { pieces: { op: 'sum', field: 'quantity' } },
+      }] });
+    },
+    close: db.close,
+  };
+}
+```
+
+此例约定业务代码已经支持 V2。动态表单应从 `arrayDirectory()` 读取 `address.array.version` 并在提交时原样携带。用户填表期间定义已更新时，提示重新确认，避免把旧内容按新含义自动提交。一次动作生成一个请求号，超时重试复用同一请求号和同一载荷。
+
+| 调用 | 适用场景 |
+| --- | --- |
+| `await client.catalog()` | 同时列出当前岗位可用的组织基础数组与业务实例，含范围和可用数元 |
+| `client.directory()`、`client.baseArrays()` | 前者描述当前经办身份，后者提供已裁剪的基础数组与引用候选 |
+| `client.arrayDirectory(policyVersion?)` | 当前可用的数组和读写范围，或指定组织版本的只读目录 |
+| `client.unitHistory('goods-A', 'quantity')` | 逐版查看数元定义、标签和必填动作。按组织版本倒序，最多 50 条。用返回的 next 作为第三个参数翻页 |
+| `client.recordFact(command)` | 独立清点、见证、工时记录，无须单号 |
+| `client.operate(command)` | 按状态机提交一笔款项，金额单位为分，另传单号和预期事项版本 |
+| `client.getMatter(arrayId, number, version?)` | 查当前事项或还原当时的值 |
+| `client.listOperations(query)` | 从实际岗位、归属地址、人员、事件或时间查原始动作 |
+| `client.queryRows(plan)`、`combine(plan)` | 选明细、筛选、分组、组合统计。使用 `$definitionVersion` 区分不同版本 |
+| `client.paymentTotals(arrayId)` | 每笔款以当前值汇总一次，避免累加审批和复核动作 |
+
+## 组织也是数组
+
+企业、部门、岗位、人员、任职使用固定结构。企业随租户初始化，部门与岗位独立建立，人员可以先进入名册，再同时任职多岗。部门职能、岗位职能、职责仍是三种只读视图。服务端通过 `db.organization.definitions()` 取得结构，通过 `snapshot()` 取得当前完整配置。只有经授权的管理端可取得快照和变更记录。
+
+### 组织写入
+
+以下示例基于 `examples/sdk.mjs` 的初始组织。每次人工操作应持有独立的请求号。确认前可调整事由，执行时再次检查当前权限和组织版本。
+
+```ts
+const operator = { adminId: 'admin_1', name: '人事管理员' };
+const current = await db.organization.snapshot();
+const command = {
+  expectedVersion: current.version,
+  requestId: 'handover_001',
+  reason: '材料员交接',
+  changes: [
+    { op: 'user', id: 'xia', name: '小夏' },
+    { op: 'leave', user: 'lin', post: 'buyer' },
+    { op: 'appoint', user: 'xia', post: 'buyer' },
+  ],
+} as const;
+const input = { ...command, changes: [...command.changes] };
+const preview = await db.organization.preview(operator, input);
+// 向管理员展示 preview.organizationChanges，确认后再执行。
+await db.organization.execute(operator, input);
+const log = await db.organization.history({ kind: 'appointment', limit: 20 });
+```
+
+- 操作者只由宿主在服务端构造。受信任管理员用 `adminId` 与 `name`，受委托的企业人事岗用 `{userId, postId}`，后者须在职且岗位列入 `organizationManagers`。委托范围是全企业人事操作，不能把管理员接口开放给普通填表人。
+- 一次请求包含 1 至 50 项变更，支持新增部门、岗位、人员，任职、离岗、更名、移除无引用对象。任职以人员、岗位和生效时刻共同标识。离岗关闭区间，历史留存。请求重试复用原编号和内容。并发发布时旧版本会被拒绝。
+- `gwy_base_revision` 只追加实际变化的对象，保存前后值、经办身份、事由和时间。组织版本记录引用以及定义与授权。业务实例的定义或责任地址发生变化才会追加 `gwy_org_array`。记录按当时版本解释，回查按当前授权。
+- 0.4 的完整快照仍能读。升级前备份，首次新发布将原样保留的旧对象标记为导入，保留旧快照。不会根据快照虚构历史经办人或补造逐次变更日志。
+
+### 权限、引用与联合统计
+
+企业可在配置中设置基础数组的读取上限。例如给经理查看本部门和下级任职的权限，并允许按部门统计。
+
+```ts
+const next = await db.organization.snapshot();
+next.version++;
+next.baseAccess ??= {};
+next.baseAccess.appointment = {
+  ...next.baseAccess.appointment,
+  posts: {
+    ...next.baseAccess.appointment?.posts,
+    manager: { scope: 'subtree', read: ['user', 'post', 'department'] },
+  },
+};
+await db.previewOrganization(next);
+await db.publishOrganization(next);
+
+const manager = db.forActor({ userId: 'ma', postId: 'manager' });
+const plan = await manager.combine({
+  sources: [
+    { arrayId: 'base:appointment', grain: 'current', measures: { roles: { op: 'count' } } },
+    { arrayId: 'goods-A', grain: 'actions', measures: { pieces: { op: 'sum', field: 'quantity' } } },
+  ],
+  groupBy: ['$ownerDepartment'],
+});
+```
+
+- `baseAccess` 下每种基础数组可设置 `company`、`departments[部门编码]`、`posts[岗位编码]`。读取字段取交集，范围按 `none / self / department / subtree / company` 逐级收窄。未设置岗位授权时只开放当前任职及其组织路径。企业级人员范围包括未任职者。空读权或禁止使用时从目录移除。
+- 基础数组用 `grain: 'current'` 读取当前状态。人员一人一条，任职一段有效人岗关系一条。多来源先各自按同一维度汇总，再合并。没有对应数据时保留空值。基础行的 `$event` 仅是当前视图行号，不可当作组织编码或历史事件使用。当前实现先在内存裁剪可见行，再交给 SQLite 查询，尚未针对大规模通讯录压测。
+- 业务数元可声明 `{type:'text', label:'复核人', max:48, target:'user'}`。目标可选企业、部门、岗位、人员。通过 `client.baseArrays()` 取得有权读取编码和名称的候选项，写入时再次核对当前范围。业务记录保存编码。目标名称按当前权限解析，未授权时不提供名称。已发布引用不能改成另一种目标。
+- `client.recordFact` 和 `client.operate` 都不能修改组织。管理端旧接口 `publishOrganization` 继续用于受信任的整体发布和升级。业务平台将其限制为数组定义、绑定和授权发布，人员及组织变动必须走专用命令。
+
+## 平台人员如何管理变更
+
+宿主负责登录、租户选择、发布者鉴权及数据库备份。不要将 `db` 直接透传给浏览器或动态按客户端传入的字符串调用方法。普通业务模块只使用 `client`。
+
+1. 从当前已发布配置复制出下一版。组织配置的 `version` 每次加 1。数组定义有独立的 `version`。只调整组织或权限时保持定义版本不变。
+2. 用 `await db.previewOrganization(next)` 验证配置，查看变动的定义、实例、字段及动作。还可查看基础对象变更，未计算下游报表依赖或受影响行数。
+3. 用 `await db.publishOrganization(next)` 重新校验并在同一事务写组织版本和数组快照。发布失败时旧配置继续有效。历史记录保持原样。
+4. 查旧数据仍要通过当前授权。岗位职责可省略。公司、各级部门和岗位逐级收窄动作、读取和写入权限。集团和附建组织可通过 `organizationLinks` 保存独立 ID、名称、类别及挂靠关系，挂靠不会自动授予读取权限。旧表单与跨企业交换继续沿用原服务的独立授权规则。
+
+### 三种版本分别表示什么
+
+| 字段 | 说明 |
+| --- | --- |
+| `organization.version` | 发布组织与配置的版本。历史目录按它查找 |
+| `definitionVersion` | 当时适用的数组定义版本。省略只兼容 V1 |
+| `expectedVersion` | 一笔款项已经办理到第几次，发起为 0，后续使用前次回执的 version |
+
+数元身份由定义键和字段键共同确定。标签可以换。可新增字段、修改文本限制和枚举、调整新动作的必填规则。停用独立数组的字段时保留定义，设 `retired: true`，同时移出写入动作、必填项和各级写权。历史可见性由当前读权决定。直接删除、换类型、换引用目标、换计量单位或改已声明的 `meaning` 会被拒绝。名称变更是否实质改变业务含义须由发布人判断。含税金额改为不含税金额时应另建字段。
+
+### 款项中途加必填项
+
+[付款回归测试](../test/sdk.test.mjs) 中的 `requireContract()` 给新版实付动作增加合同号。定义和各层授权需要一起修改。
+
+```js
+next.paymentExtension = {
+  version: 2,
+  fields: { contract: { type: 'text', label: '合同号', max: 15 } },
+  actions: { pay: { write: ['contract'], required: ['contract'] } },
+};
+```
+
+把合同号写权显式加到企业、经办部门及出纳岗位，保留原有支付动作所需写权。读权另行分配。原款项沿用发起时的定义版本，继续按当前岗位权限校验。查看已有单据时从 `getMatter(...).address.array.version` 取得该版本。新单使用新规则。
+
+款项核心字段用固定类型的业务表。独立清点和款项扩展字段继续由 ObjectStack 管理事件和数元变化，读取时按版本和稳定键解释。扩展字段仅支持在发起、核定、复核或实付中的一个动作写入一次。此版本不提供自动类型迁移、历史批量回填、任意物理表变更或银行支付。先备份并在测试副本上完成升级演练。
+
+## 请求上下文与平台事件
+
+服务端从已确认的会话和当前企业构造上下文。不要透传浏览器声明的租户、权限或操作者。每次调用使用新的 requestId，同一条调用链共享 traceId。两者为 1 到 96 位字母、数字或 `_.:-`。组织命令和业务命令中的 requestId 仍是重试时保持不变的幂等键，在平台事件中称为 commandId。岗位动作的 commandId 可作为原始操作的 eventId 回查，平台投递去重则使用平台事件自己的 eventId。
+
+```ts
+import { randomUUID } from 'node:crypto'
+const actor = { userId: 'lin', postId: 'buyer' }
+const context = { tenantId: 'test', companyId: 'builder',
+  ...actor, requestId: randomUUID(), traceId: randomUUID() }
+const client = db.forActor(actor, context)
+await client.recordFact({ requestId: 'delivery_001', arrayId: 'goods-A',
+  definitionVersion: 1, action: 'check', values: { quantity: 12 } })
+const page = await db.events.read({ traceId: context.traceId, limit: 20 })
+```
+
+示例假定以租户 test、示例企业 builder 的第一版配置打开 db。SDK 会核对身份和企业，逐次检查任职与授权。管理命令使用 `db.organization.execute(operator, command, context)`，配置发布使用 `db.publishOrganization(next, context)`。平台管理员上下文用 adminId 代替 userId 和 postId。发布接口属于受信任的服务端，调用前须确认管理权限。旧调用省略上下文时 SDK 自动补编号，未指定操作者的配置发布记为 system。
+
+| 事件类型 | 何时写入 |
+| --- | --- |
+| organization.appointment.changed | 同一命令内的离岗、上岗及伴随调整合成一条，见 data.changes |
+| organization.changed | 其余组织变更 |
+| configuration.published | 没有组织变动的配置发布，包括授权调整，按 organizationVersion 找对应版本 |
+| fact.recorded | 一次独立登记 |
+| matter.operated | 一次事项办理，附办理版本 |
+
+事件记录身份、版本、动作及变更键等元数据，不复制数元值。授权按当前版本同步生效。初始化配置、预览、取数、幂等重放和事务回滚均不追加事件。升级时保留旧业务数据，从升级后的新提交开始记录平台事件，不补造旧事件。事件日志 gwy_platform_event 和订阅进度 gwy_event_cursor 由 ObjectStack 管理，与原加班示例的发件箱分开。
+
+### 订阅与恢复
+
+仅服务端 db 持有事件接口，岗位 client 无此能力。`read({ after, limit, traceId })` 按序号递增读取，每页 1 至 100 条，下一页用返回的 next 作为 after，null 表示已读完。读取不推进订阅进度。
+
+```ts
+// applyOnce 在订阅方将 eventId 去重记录和自己的业务变更一起提交。
+const batch = await db.events.consume('audit.v1', async event => {
+  const applied = await applyOnce(event.eventId, event)
+  return applied ? 'applied' : 'duplicate'
+}, 50)
+const position = await db.events.checkpoint('audit.v1')
+```
+
+每个订阅名独立，从第一条开始。每次 consume 处理一批，hasMore 为真时继续拉取。回调在写事务和 SDK 串行队列外运行。仅明确返回 applied 或 duplicate 才推进该条进度。异常中止本批，下一次使用原名从首条未确认事件继续。同名并发消费会被拒绝。消费成功到确认落库之间崩溃可能重复投递，按至少一次处理。应用负责启动、唤醒及失败重试，BusinessPlatform 已提供进程内调度。现阶段每份数据库由单进程持有，无跨进程抢占或自动清理。停机时先停调度，再 await db.close()。

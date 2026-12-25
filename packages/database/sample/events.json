@@ -1,0 +1,85 @@
+[
+  {
+    "tenant": "demo",
+    "recorded_at": "2026-12-17T01:28:24.564Z",
+    "event_id": "OT-A@1",
+    "doc": "OT-A",
+    "revision": 1,
+    "state": "approved",
+    "employee_id": "Qp7xBUIEV8CaTflv",
+    "department": "A",
+    "lines": [
+      {
+        "line": "OT-A-001",
+        "work_day": "2026-04-12",
+        "minutes": 90
+      },
+      {
+        "line": "OT-A-002",
+        "work_day": "2026-04-13",
+        "minutes": 30
+      }
+    ]
+  },
+  {
+    "tenant": "demo",
+    "recorded_at": "2026-12-17T01:28:24.620Z",
+    "event_id": "OT-A@2",
+    "doc": "OT-A",
+    "revision": 2,
+    "state": "approved",
+    "employee_id": "Qp7xBUIEV8CaTflv",
+    "department": "A",
+    "lines": [
+      {
+        "line": "OT-A-001",
+        "work_day": "2026-04-12",
+        "minutes": 90
+      },
+      {
+        "line": "OT-A-002",
+        "work_day": "2026-04-13",
+        "minutes": 45
+      }
+    ]
+  },
+  {
+    "tenant": "demo",
+    "recorded_at": "2026-12-17T01:28:24.749Z",
+    "event_id": "OT-A@3",
+    "doc": "OT-A",
+    "revision": 3,
+    "state": "cancelled",
+    "employee_id": "Qp7xBUIEV8CaTflv",
+    "department": "A",
+    "lines": [
+      {
+        "line": "OT-A-001",
+        "work_day": "2026-04-12",
+        "minutes": 90
+      },
+      {
+        "line": "OT-A-002",
+        "work_day": "2026-04-13",
+        "minutes": 45
+      }
+    ]
+  },
+  {
+    "tenant": "demo",
+    "recorded_at": "2026-12-17T01:28:24.724Z",
+    "event_id": "OT-B@1",
+    "doc": "OT-B",
+    "revision": 1,
+    "state": "approved",
+    "employee_id": "7zvFFKf-DfwBYTr3",
+    "department": "B",
+    "lines": [
+      {
+        "line": "OT-B-001",
+        "work_day": "2026-04-13",
+        "minutes": 60
+      }
+    ]
+  }
+]
