@@ -29,7 +29,7 @@ export async function checkCatalog(
   const request = async (who: string, legacy = false, input?: unknown) => {
     const res = await fetch((await app.getUrl()) + (legacy ? '/api' : url), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-demo': 'local' },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ actor: who, input, op: legacy ? scope + 'Catalog' : undefined }),
     })
     return { status: res.status, ...(await res.json()) }

@@ -127,7 +127,6 @@ test('HTTP 请求、调用轨迹及事件编号一致，两种接口都拒绝伪
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-demo': 'local',
           'x-trace-id': 'forged',
           'x-request-id': 'forged',
         },

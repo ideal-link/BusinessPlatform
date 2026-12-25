@@ -8,7 +8,6 @@ import {
   Header,
   HttpCode,
   HttpException,
-  Injectable,
   Module,
   NotFoundException,
   Param,
@@ -17,14 +16,8 @@ import {
   Res,
   Logger,
 } from '@nestjs/common'
-import type {
-  ArgumentsHost,
-  CanActivate,
-  DynamicModule,
-  ExceptionFilter,
-  ExecutionContext,
-} from '@nestjs/common'
-import { APP_FILTER, APP_GUARD } from '@nestjs/core'
+import type { ArgumentsHost, DynamicModule, ExceptionFilter } from '@nestjs/common'
+import { APP_FILTER } from '@nestjs/core'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -36,25 +29,6 @@ import { PlatformService } from '../platform.service.ts'
 import type { RequestBody } from '../platform.service.ts'
 import { routed } from '../core/inputs.ts'
 import { routes, type OperationName } from '@ideal-link/contracts/routes'
-
-@Injectable()
-class LocalGuard implements CanActivate {
-  canActivate(context: ExecutionContext) {
-    const request = context.switchToHttp().getRequest<FastifyRequest>()
-    const { host, origin } = request.headers
-    const port = request.raw.socket.localPort
-    assert(host === 'localhost:' + port || host === '127.0.0.1:' + port, 'HOST_FORBIDDEN')
-    if (origin !== undefined) assert(origin === 'http://' + host, 'ORIGIN_FORBIDDEN')
-    if (request.method === 'POST') {
-      assert(
-        request.headers['content-type'] === 'application/json' &&
-          request.headers['x-demo'] === 'local',
-        'INVALID_BODY',
-      )
-    }
-    return true
-  }
-}
 
 @Catch()
 class ApiErrorFilter implements ExceptionFilter {
@@ -152,10 +126,7 @@ class WebController {
 
 @Module({
   controllers: [ApiController, WebController],
-  providers: [
-    { provide: APP_GUARD, useClass: LocalGuard },
-    { provide: APP_FILTER, useClass: ApiErrorFilter },
-  ],
+  providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class HttpModule {
   static register(folder: string, options: PlatformOptions = {}): DynamicModule {

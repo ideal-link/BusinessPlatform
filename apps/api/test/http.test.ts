@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import type { FastifyInstance } from 'fastify'
 import { startServer } from '../src/http/bootstrap.ts'
 import { routes, type OperationName } from '@ideal-link/contracts/routes'
 import { initial } from '../src/seed.ts'
@@ -11,7 +12,6 @@ const manager = 'wang/manager',
   buyer = 'lin/buyer',
   admin = 'admin'
 const arrayId = 'arr_arrival'
-const headers = { 'content-type': 'application/json', 'x-demo': 'local' }
 let pgIndex = 0
 async function fixture(t: TestContext) {
   const folder = await mkdtemp(join(tmpdir(), 'bp-nest-http-'))
@@ -31,10 +31,10 @@ async function fixture(t: TestContext) {
     await app.close()
     await rm(folder, { recursive: true, force: true })
   })
-  const send = async (path: string, body: unknown, extra: Record<string, string> = {}) => {
+  const send = async (path: string, body: unknown) => {
     const response = await fetch((await app.getUrl()) + path, {
       method: 'POST',
-      headers: { ...headers, ...extra },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     })
     assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -52,7 +52,8 @@ async function fixture(t: TestContext) {
     await app.close()
     app = await startServer(folder, 0, options)
   }
-  return { send, run, restart }
+  const server = (): FastifyInstance => app.getHttpAdapter().getInstance()
+  return { send, run, restart, server }
 }
 
 test('同一 Nest 应用兼容旧协议和原有 11 个路由，调用轨迹按请求隔离', async (t) => {
@@ -112,15 +113,28 @@ test('同一 Nest 应用兼容旧协议和原有 11 个路由，调用轨迹按�
   assert.equal(history.value.rows[0].reason, change.reason)
 })
 
-test('新旧入口均遵守岗位、发布边界及本机请求约束', async (t) => {
+test('新旧入口都接受反向代理保留的域名和来源，普通 JSON 请求即可调用', async (t) => {
+  const { server } = await fixture(t)
+  for (const url of ['/api', routes.state]) {
+    const response = await server().inject({
+      method: 'POST',
+      url,
+      headers: {
+        host: 'bp.example.test',
+        origin: 'https://bp.example.test',
+        'content-type': 'application/json; charset=utf-8',
+      },
+      payload: url === '/api' ? { actor: manager, op: 'state' } : { actor: manager },
+    })
+    assert.equal(response.statusCode, 200)
+    assert.equal(response.json().value.config, undefined)
+  }
+})
+
+test('新旧入口均遵守岗位权限、发布边界和请求校验', async (t) => {
   const { send } = await fixture(t)
-  const denied = async (
-    path: string,
-    body: unknown,
-    error: string,
-    extra?: Record<string, string>,
-  ) => {
-    const result = await send(path, body, extra)
+  const denied = async (path: string, body: unknown, error: string) => {
+    const result = await send(path, body)
     assert.equal(result.status, 400)
     assert.deepEqual(result.body, { error })
   }
@@ -137,10 +151,6 @@ test('新旧入口均遵守岗位、发布边界及本机请求约束', async (t
     tampered.people[0].name = '替换'
     await post('publish', admin, tampered, 'ORG_COMMAND_REQUIRED')
   }
-  await denied(routes.state, { actor: admin }, 'ORIGIN_FORBIDDEN', {
-    origin: 'https://outside.invalid',
-  })
-  await denied(routes.state, { actor: admin }, 'INVALID_BODY', { 'x-demo': 'other' })
   await denied(routes.state, { actor: admin, op: 'orgHistory' }, 'INVALID_REQUEST')
   await denied(routes.report, { actor: buyer, input: { arrayId, offset: -1 } }, 'INVALID_REQUEST')
   await denied(routes.record, { actor: buyer, input: { values: {} } }, 'INVALID_REQUEST')

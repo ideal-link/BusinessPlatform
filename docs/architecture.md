@@ -81,13 +81,15 @@ flowchart TD
 
 [HTTP 入口](../apps/api/src/http/http.module.ts)保留 `POST /api` 和按操作命名的接口。[进程内入口](../apps/api/src/platform.ts)无需监听端口。两者都进入同一组模块。
 
+接口接收 JSON 请求，反向代理可以保留原始 `Host` 和 `Origin`。服务仍监听 `127.0.0.1`，浏览器通过同源地址访问页面和接口。
+
 ```sh
 curl -i http://127.0.0.1:3280/api/query/report \
-  -H 'Content-Type: application/json' -H 'X-Demo: local' \
+  -H 'Content-Type: application/json' \
   -d '{"actor":"wang/manager","input":{"arrayId":"arr_arrival","measure":"quantity","withPosts":true}}'
 
 curl -i http://127.0.0.1:3280/api \
-  -H 'Content-Type: application/json' -H 'X-Demo: local' \
+  -H 'Content-Type: application/json' \
   -d '{"actor":"wang/manager","op":"report","input":{"arrayId":"arr_arrival","measure":"quantity","withPosts":true}}'
 ```
 

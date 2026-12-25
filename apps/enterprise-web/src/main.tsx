@@ -114,7 +114,7 @@ function App() {
     try {
       const response = await fetch(routes[op], {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Demo': 'local' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ actor: id, input }),
       })
       const { value, trace, error } = await response.json()

@@ -29,7 +29,7 @@ export function adminRequest(actor: string) {
   return async function request<T>(url: string, input?: unknown): Promise<T> {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Demo': 'local' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ actor, input }),
     })
     const reply = await res.json()
