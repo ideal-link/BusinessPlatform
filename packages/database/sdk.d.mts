@@ -50,6 +50,7 @@ export interface CatalogEntry {
   id: string;
   label: string;
   kind: 'base' | 'business';
+  matter?: boolean;
   version: number;
   fields: Record<string, Unit>;
   scope?: BaseRule['scope'];
@@ -82,6 +83,7 @@ export interface Grant {
   enabled?: boolean;
 }
 export interface Binding extends Ref {
+  lineage?: Record<ResourceScope, number>;
   definition: string;
   owner: { post: string; duty?: string };
   company: Grant;
@@ -137,7 +139,7 @@ export interface Address {
   duty?: Ref;
   policy: number;
   organizationLinks?: OrganizationLink[];
-  array: Ref & { definition: string; version: number };
+  array: Ref & { definition: string; version: number; lineage?: Record<ResourceScope, number> };
 }
 export interface Operation extends Receipt {
   address: Address;
@@ -258,6 +260,56 @@ export type AdminPrincipal = Readonly<{ adminId: string }>;
 export type RequestContext = RequestIds &
   Readonly<{ tenantId: string; companyId: string }> &
   (AdminPrincipal | PostPrincipal);
+export type ResourceScope = 'platform' | 'product' | 'enterprise';
+export type ResourceGrant = { target: string; active: boolean; actions: string[]; extend: boolean };
+export type ResourceRelease = {
+  version: number;
+  sourceVersion: number;
+  lineage: Partial<Record<ResourceScope, number>>;
+  label: string;
+  fields: Record<string, Unit>;
+  required: string[];
+  local: string[];
+  owner?: string;
+  assignments?: Record<string, string>;
+  readers?: string[];
+};
+export type ResourceItem = {
+  key: string;
+  active: boolean;
+  own?: ResourceRelease;
+  source?: ResourceRelease;
+  actions: string[];
+  extend: boolean;
+  outgoing?: ResourceGrant | null;
+  arrayId?: string;
+};
+export type ResourceCatalog = {
+  scope: ResourceScope;
+  revision: number;
+  items: ResourceItem[];
+  paymentFields?: Record<string, Unit>;
+  target?: string;
+  targetName?: string;
+  organizationVersion?: number;
+  posts?: Organization['posts'];
+  departments?: Organization['departments'];
+  company?: Ref;
+};
+export type ResourceCommand = { key: string; requestId: string; revision: number } & (
+  | {
+      op: 'publish';
+      label: string;
+      sourceVersion: number;
+      fields: Record<string, Unit>;
+      required: string[];
+      assignments?: Record<string, string>;
+      readers?: string[];
+      organizationVersion?: number;
+    }
+  | { op: 'grant'; target: string; actions: string[]; extend: boolean }
+  | { op: 'revoke'; target: string }
+);
 export type PlatformEvent = {
   schemaVersion: 1;
   eventId: string;
@@ -279,6 +331,10 @@ export type PlatformEvent = {
         }>;
         definitions: string[];
       };
+    }
+  | {
+      type: 'resource.publish' | 'resource.grant' | 'resource.revoke';
+      data: { scope: ResourceScope; key: string; revision: number };
     }
   | {
       type: 'fact.recorded' | 'matter.operated';
@@ -304,6 +360,14 @@ export interface EventSource {
   ): Promise<{ count: number; position: number; hasMore: boolean }>;
 }
 export interface Database {
+  readonly resources: {
+    catalog(scope: ResourceScope): Promise<ResourceCatalog>;
+    execute(
+      scope: ResourceScope,
+      command: ResourceCommand,
+      request?: RequestContext & AdminPrincipal,
+    ): Promise<number>;
+  };
   readonly events: EventSource;
   organization: {
     definitions(): Array<{ key: string; label: string; fields: Record<string, string> }>;

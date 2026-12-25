@@ -1,6 +1,7 @@
 import { payment, paymentChanges } from './payment.mjs';
 
-export const JOURNAL = 'gwy_platform_event',
+export const RESOURCE = 'gwy_resource_revision',
+  JOURNAL = 'gwy_platform_event',
   CURSOR = 'gwy_event_cursor',
   BASE = 'gwy_base_revision',
   ARRAY = 'gwy_org_array',
@@ -29,6 +30,17 @@ const address = {
   matter_no: text('事项号'),
 };
 export const operationalModels = {
+  [RESOURCE]: object('三级资源发布', '一次配置命令一条不可变修订', {
+    name: key('命令号'),
+    revision_no: integer('修订号'),
+    fingerprint: text('命令摘要'),
+    scope_key: text('管理范围'),
+    actor: text('发布人'),
+    resource_key: text('数组'),
+    kind: text('命令'),
+    changed_at: text('时间'),
+    body: json('资源快照'),
+  }),
   [JOURNAL]: object('平台事件', '每次提交一条通知', {
     name: key('事件编号'),
     position_no: integer('投递顺序'),
@@ -89,6 +101,7 @@ export const operationalModels = {
   }),
 };
 export const operationalIndexes = {
+  [RESOURCE]: [index('ux_resource_revision', ['revision_no'], true)],
   [JOURNAL]: [
     index('ux_platform_event_position', ['position_no'], true),
     index('ix_platform_event_trace', ['trace_key', 'position_no']),

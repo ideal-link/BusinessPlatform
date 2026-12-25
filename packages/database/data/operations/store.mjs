@@ -581,6 +581,7 @@ export function createOperations({
     catalog: queued(async (actor) => {
       const business = (await directory(actor)).map((a) => ({
         kind: 'business',
+        ...(!a.independent ? { matter: true } : {}),
         id: a.address.array.id,
         label: a.address.array.name,
         fields: a.fields,

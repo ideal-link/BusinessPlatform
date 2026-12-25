@@ -7,7 +7,19 @@ import type { PostContext, AdminContext } from '../access/access.module.ts'
 
 function fixed(config: Org) {
   const { arrays, factDefinitions, baseAccess, version, ...rest } = config
-  return rest
+  assert(
+    arrays.every((a) => a && typeof a.id === 'string' && typeof a.definition === 'string') &&
+      factDefinitions.every((f) => f && typeof f.key === 'string'),
+    'INVALID_POLICY',
+  )
+  const managed = (key: string) => key === 'payment' || key.startsWith('res_')
+  return {
+    ...rest,
+    bindings: arrays.filter(
+      (a) => managed(a.definition) || managed(a.id) || a.lineage !== undefined,
+    ),
+    definitions: factDefinitions.filter((d) => managed(d.key)),
+  }
 }
 
 @Injectable()

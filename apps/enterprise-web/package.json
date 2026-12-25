@@ -14,7 +14,8 @@
     "@ideal-link/contracts": "workspace:*",
     "lucide-react": "0.562.0",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "@ideal-link/array-designer": "workspace:*"
   },
   "devDependencies": {
     "typescript": "5.9.3",

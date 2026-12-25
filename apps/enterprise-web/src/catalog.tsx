@@ -1,7 +1,8 @@
+import { ArrayEditor, fresh, fieldRows, toFields } from '@ideal-link/array-designer'
 import { BaseRights } from './registry.tsx'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Plus, Pencil, ShieldCheck, ArrowRight, Save, Trash2, Info, Blocks } from 'lucide-react'
+import { Plus, Pencil, ShieldCheck, ArrowRight, Save, Info, Blocks } from 'lucide-react'
 import {
   useApp,
   Title,
@@ -22,34 +23,7 @@ import {
   path,
   updateDefinition,
 } from '@ideal-link/contracts/model'
-import type { Definition, Unit, Grant } from '@ideal-link/contracts/model'
-type Field = {
-  key: string
-  label: string
-  kind: string
-  detail: string
-  required: boolean
-  retired: boolean
-}
-const fresh = (): Field => ({
-  key: uid(),
-  label: '',
-  kind: 'text',
-  detail: '100',
-  required: false,
-  retired: false,
-})
-const types: [string, string][] = [
-  ['text', '文本'],
-  ['integer', '正整数'],
-  ['day', '日期'],
-  ['minutes', '时长'],
-  ['choice', '单选'],
-  ['ref:user', '人员引用'],
-  ['ref:post', '岗位引用'],
-  ['ref:department', '部门引用'],
-  ['ref:company', '企业引用'],
-]
+import type { Definition, Grant } from '@ideal-link/contracts/model'
 function Editor({
   original,
   done,
@@ -63,21 +37,9 @@ function Editor({
     o = view.config!
   const [label, setLabel] = useState(original?.label ?? ''),
     [owner, setOwner] = useState(o.posts[0].id)
-  const [rows, setRows] = useState<Field[]>(() =>
-    original
-      ? Object.entries(original.fields).map(([key, f]) => ({
-          key,
-          label: f.label,
-          kind: f.target ? 'ref:' + f.target : f.allowed ? 'choice' : f.type,
-          detail: f.allowed?.join('，') ?? f.unit ?? String(f.max ?? ''),
-          required: original.actions.submit.required!.includes(key),
-          retired: !!f.retired,
-        }))
-      : [fresh()],
+  const [rows, setRows] = useState(() =>
+    original ? fieldRows(original.fields, original.actions.submit.required) : [fresh()],
   )
-  function patch(i: number, p: Partial<Field>) {
-    setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)))
-  }
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!label.trim() || rows.some((r) => !r.label.trim()) || !rows.some((r) => !r.retired))
@@ -89,27 +51,11 @@ function Editor({
       o.arrays.some((a) => a.name === label.trim() && a.definition !== original?.key)
     )
       return message('数组名称已存在')
-    const fields: Record<string, Unit> = {}
-    for (const r of rows) {
-      const common = { label: r.label.trim(), ...(r.retired ? { retired: true } : {}) }
-      if (r.kind === 'integer' && !r.detail.trim()) return message('请为正整数填写单位')
-      const f: Unit = r.kind.startsWith('ref:')
-        ? { ...common, type: 'text', max: 48, target: r.kind.slice(4) as Unit['target'] }
-        : r.kind === 'choice'
-          ? {
-              ...common,
-              type: 'text',
-              max: original?.fields[r.key]?.max ?? 60,
-              allowed: r.detail.split(/[,，]/).map((s) => s.trim()),
-            }
-          : r.kind === 'integer'
-            ? { ...common, type: 'integer', unit: r.detail.trim() }
-            : r.kind === 'day'
-              ? { ...common, type: 'day' }
-              : r.kind === 'minutes'
-                ? { ...common, type: 'minutes', unit: '分钟' }
-                : { ...common, type: 'text', max: Number(r.detail) }
-      fields[r.key] = f
+    let fields
+    try {
+      fields = toFields(rows, original?.fields)
+    } catch (e) {
+      return message((e as Error).message)
     }
     const s = definition(
       original?.key ?? uid(),
@@ -159,97 +105,7 @@ function Editor({
             )}
           </div>
           <h3>业务数元</h3>
-          <div className="scroll">
-            <div className="editrow labels">
-              <span>名称</span>
-              <span>类型</span>
-              <span>限制 / 单位</span>
-              <span>必填</span>
-              <span>操作</span>
-            </div>
-            {rows.map((r, i) => {
-              const locked = !!original?.fields[r.key],
-                retired = original?.fields[r.key]?.retired
-              return (
-                <div className={'editrow ' + (r.retired ? 'off' : '')} key={r.key}>
-                  <input
-                    required
-                    aria-label={'数元名称' + i}
-                    disabled={r.retired}
-                    maxLength={24}
-                    placeholder="数元名称"
-                    value={r.label}
-                    onChange={(e) => patch(i, { label: e.target.value })}
-                  />
-                  <Select
-                    value={r.kind}
-                    onChange={(kind) => patch(i, { kind, detail: kind === 'text' ? '100' : '' })}
-                    items={types}
-                    label={'数元类型' + i}
-                    disabled={locked}
-                  />
-                  {r.kind.startsWith('ref:') ? (
-                    <small>按授权选择</small>
-                  ) : ['day', 'minutes'].includes(r.kind) ? (
-                    <small>{r.kind === 'day' ? '年 / 月 / 日' : '分钟'}</small>
-                  ) : (
-                    <input
-                      required
-                      aria-label={'限制或单位' + i}
-                      type={r.kind === 'text' ? 'number' : 'text'}
-                      min={1}
-                      max={1024}
-                      disabled={r.retired || (locked && r.kind === 'integer')}
-                      placeholder={
-                        r.kind === 'text'
-                          ? '最大字数'
-                          : r.kind === 'integer'
-                            ? '如 件'
-                            : '选项用逗号隔开'
-                      }
-                      value={r.detail}
-                      onChange={(e) => patch(i, { detail: e.target.value })}
-                    />
-                  )}
-                  <input
-                    aria-label={'必填' + i}
-                    disabled={r.retired}
-                    type="checkbox"
-                    checked={r.required && !r.retired}
-                    onChange={(e) => patch(i, { required: e.target.checked })}
-                  />
-                  {locked ? (
-                    <button
-                      type="button"
-                      className="link"
-                      disabled={retired}
-                      onClick={() => patch(i, { retired: !r.retired })}
-                    >
-                      {retired ? '已停用' : r.retired ? '撤回' : '停用'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label="删除新数元"
-                      className="icon"
-                      onClick={() => setRows(rows.filter((x) => x !== r))}
-                    >
-                      <Trash2 />
-                    </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-          <button
-            type="button"
-            className="dashed"
-            disabled={rows.length >= 40}
-            onClick={() => setRows([...rows, fresh()])}
-          >
-            <Plus />
-            添加数元
-          </button>
+          <ArrayEditor rows={rows} setRows={setRows} original={original?.fields} retirable />
           <div className="tip">
             <Info />
             {original
@@ -265,7 +121,10 @@ function Editor({
 export function Catalog() {
   const { view, jump, go, publish, message } = useApp(),
     o = view.config!
-  const [sel, pick] = useState(jump.definition ?? o.factDefinitions[0].key),
+  const local = o.factDefinitions.filter(
+    (d) => !o.arrays.some((a) => a.lineage && a.definition === d.key),
+  )
+  const [sel, pick] = useState(local.find((s) => s.key === jump.definition)?.key ?? local[0].key),
     [mode, setMode] = useState(''),
     [owner, setOwner] = useState(o.posts[0].id)
   const spec = o.factDefinitions.find((s) => s.key === sel)!
@@ -291,9 +150,9 @@ export function Catalog() {
       <div className="two">
         <section className="panel side">
           <h3>
-            数组目录 <small>{o.factDefinitions.length}</small>
+            数组目录 <small>{local.length}</small>
           </h3>
-          {o.factDefinitions.map((s) => (
+          {local.map((s) => (
             <button
               key={s.key}
               className={s.key === sel ? 'selected' : ''}
@@ -431,7 +290,8 @@ export function Catalog() {
 export function Grants() {
   const { view, jump, go, publish, message } = useApp(),
     o = view.config!
-  const [arr, setArr] = useState(jump.array ?? o.arrays[0].id),
+  const local = o.arrays.filter((a) => !a.lineage && a.definition !== 'payment')
+  const [arr, setArr] = useState(local.find((a) => a.id === jump.array)?.id ?? local[0].id),
     [post, setPost] = useState(jump.post ?? 'buyer')
   const a = o.arrays.find((a) => a.id === arr)!,
     s = o.factDefinitions.find((s) => s.key === a.definition)!,
@@ -479,7 +339,7 @@ export function Grants() {
         <Select
           label="数组实例"
           value={arr}
-          items={o.arrays.map((a) => [a.id, a.name])}
+          items={local.map((a) => [a.id, a.name])}
           onChange={(x) => {
             setArr(x)
             change(undefined)

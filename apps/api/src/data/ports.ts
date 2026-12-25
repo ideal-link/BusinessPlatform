@@ -1,6 +1,9 @@
 import type {
   AdminPrincipal,
   Client,
+  ResourceScope,
+  ResourceCommand,
+  ResourceCatalog,
   Database,
   EventHandler,
   EventSource,
@@ -27,6 +30,9 @@ export interface AdminData {
 export interface PostData
   extends Pick<
     Client,
+    | 'operate'
+    | 'paymentTotals'
+    | 'getMatter'
     | 'catalog'
     | 'arrayDirectory'
     | 'recordFact'
@@ -40,7 +46,12 @@ export interface PostData
   readonly version: number
   baseArrays(): Promise<ReturnType<Client['baseArrays']>>
 }
+export interface ResourceData {
+  catalog(): Promise<ResourceCatalog>
+  execute(command: ResourceCommand): Promise<number>
+}
 export abstract class DataAdapter {
+  abstract resources(scope: ResourceScope, request: AdminRequest): ResourceData
   abstract readonly tenantId: string
   abstract readonly companyId: string
   abstract readonly events: EventSource

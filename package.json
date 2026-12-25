@@ -17,7 +17,7 @@
     "test:api": "turbo run test --filter=@ideal-link/api",
     "test:database": "pnpm --filter @ideal-link/database test",
     "test:p0": "pnpm --filter @ideal-link/database run test:p0",
-    "test:ui": "pnpm run build && node test/browser.mjs",
+    "test:ui": "pnpm run build && node test/browser.mjs && node test/payment.mjs",
     "test:upgrade": "pnpm run build:server && node test/upgrade.mjs",
     "example:sdk": "turbo run build --filter=@ideal-link/contracts && node apps/api/examples/arrival.ts",
     "demo:sdk": "pnpm --filter @ideal-link/database run demo:sdk",

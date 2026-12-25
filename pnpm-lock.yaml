@@ -54,6 +54,9 @@ importers:
 
   apps/enterprise-web:
     dependencies:
+      '@ideal-link/array-designer':
+        specifier: workspace:*
+        version: link:../../packages/array-designer
       '@ideal-link/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -79,6 +82,75 @@ importers:
       vite:
         specifier: 7.3.1
         version: 7.3.1(@types/node@24.10.1)
+
+  apps/platform-admin:
+    dependencies:
+      '@ideal-link/array-designer':
+        specifier: workspace:*
+        version: link:../../packages/array-designer
+      react:
+        specifier: 19.2.3
+        version: 19.2.3
+      react-dom:
+        specifier: 19.2.3
+        version: 19.2.3(react@19.2.3)
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.7
+        version: 19.2.7
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.7)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: 7.3.1
+        version: 7.3.1(@types/node@24.10.1)
+
+  apps/product-admin:
+    dependencies:
+      '@ideal-link/array-designer':
+        specifier: workspace:*
+        version: link:../../packages/array-designer
+      react:
+        specifier: 19.2.3
+        version: 19.2.3
+      react-dom:
+        specifier: 19.2.3
+        version: 19.2.3(react@19.2.3)
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.7
+        version: 19.2.7
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.7)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: 7.3.1
+        version: 7.3.1(@types/node@24.10.1)
+
+  packages/array-designer:
+    dependencies:
+      '@ideal-link/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      lucide-react:
+        specifier: 0.562.0
+        version: 0.562.0(react@19.2.3)
+      react:
+        specifier: 19.2.3
+        version: 19.2.3
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.7
+        version: 19.2.7
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
   packages/contracts:
     devDependencies:

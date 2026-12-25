@@ -51,6 +51,9 @@ test('工作台使用替代适配器，两个请求独立绑定身份，无须�
     async close() {
       lifecycle.push('close')
     },
+    resources: () => {
+      throw Error('unused')
+    },
     admin: unused,
     events: { read: unused, consume: unused, checkpoint: unused },
     async post(req) {
@@ -64,6 +67,9 @@ test('工作台使用替代适配器，两个请求独立绑定身份，无须�
         catalog: async () => [],
         arrayDirectory: async () => [],
         baseArrays: async () => [],
+        operate: unused,
+        getMatter: unused,
+        paymentTotals: unused,
         combine: unused,
         queryRows: unused,
         recordFact: unused,

@@ -11,6 +11,7 @@ import { catalog, compileObjects, STAFF, DOC, EVENT, AUDIT, RELEASE } from './ca
 import { bindings, publishForms, decodeForm, project, projectForm } from './forms.mjs';
 import { POLICY, SHIPPING, RECEIPT } from './catalog.mjs';
 import { compileOrganization, producer, matches } from './organization.mjs';
+import { resourceStore } from './operations/resources.mjs';
 import { eventJournal } from './operations/events.mjs';
 import { createOperations } from './operations/store.mjs';
 import { checkReleases } from './operations/releases.mjs';
@@ -128,9 +129,18 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
     db.find(object, { ...spec, where: { ...where, organization_id: tenant } }, tx);
   const one = async (object, where, tx, spec) =>
     (await find(object, where, tx, { ...spec, limit: 1 }))[0];
+  const resources = resourceStore({ db, one, digest, options, clock });
   const journal = eventJournal({ db, one, find, tenant, clock, options });
   const baseStore = organizationStore({ db, one, find, digest, clock, options });
-  async function publish(policy, tx, boot = false, preview = false, meta, request) {
+  async function publish(
+    policy,
+    tx,
+    boot = false,
+    preview = false,
+    meta,
+    request,
+    resource = false,
+  ) {
     const previous = await one(POLICY, {}, tx, {
       orderBy: [{ field: 'version_no', order: 'desc' }],
     });
@@ -146,6 +156,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
     }
     const copy = JSON.parse(JSON.stringify(policy));
     assert.ok(!Object.hasOwn(copy, 'baseRevisions'), 'INVALID_DIRECTORY');
+    if (last && !meta && !resource) resources.protect(last, copy);
     const next = compileOrganization(copy, forms, tenant, clock, registry);
     next.policy = copy;
     if (previous) {
@@ -182,7 +193,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
       tx,
     );
     await publishArrays(db, one, tx, next.arrayRows);
-    if (previous) {
+    if (previous && !resource) {
       const operator = meta?.operator;
       const principal = operator?.user
         ? { userId: operator.user.id, postId: operator.post.id }
@@ -220,6 +231,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
   // change the release hash without overwriting prior configuration.
   const releases = new Map();
   try {
+    await resources.restore();
     await db.transaction(
       async (ctx) => {
         const tx = { context: ctx };
@@ -532,6 +544,31 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
   return {
     ...(org
       ? {
+          resourceCatalog: queued((scope) => resources.catalog(scope, org.policy)),
+          resourceExecute: queued(async (scope, cmd, request) => {
+            const result = await transaction(async (tx) => {
+              const plan = await resources.prepare(scope, cmd, org.policy, tx, request);
+              if (plan.replay) return plan;
+              const next = plan.next
+                ? await publish(plan.next, tx, false, false, undefined, request, true)
+                : org;
+              await journal.append(
+                tx,
+                next.company,
+                { adminId: request.adminId },
+                request,
+                'resource.' + cmd.op,
+                next.version,
+                cmd.requestId,
+                { scope, key: cmd.key, revision: plan.state.revision },
+              );
+              return { state: plan.state, next };
+            });
+            if (result.replay) return result.replay;
+            resources.commit(result.state);
+            org = result.next;
+            return result.state.revision;
+          }),
           readEvents: queued(journal.read),
           eventCheckpoint: queued(journal.checkpoint),
           ackEvent: queued((name, sequence) =>

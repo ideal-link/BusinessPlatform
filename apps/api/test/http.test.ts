@@ -166,3 +166,173 @@ test('HTTP 交接后即时撤权，Nest 重启可恢复同一租户的历史', a
   const after = await run('event', 'chen/buyer', { arrayId, eventId: 'example_0' })
   assert.equal(after.value.operator.user.name, '林晓')
 })
+
+test('三级继承和实付，岗位权限、幂等、换版、重启、汇总与撤权', async (t) => {
+  const { run, send, restart } = await fixture(t)
+  const platform = 'platform-admin',
+    product = 'product-admin'
+  const denied = async (op: OperationName, actor: string, input?: unknown, expected?: string) => {
+    for (const legacy of [true, false]) {
+      const response = await send(legacy ? '/api' : routes[op], {
+        actor,
+        input,
+        ...(legacy ? { op } : {}),
+      })
+      assert.equal(response.status, 400)
+      if (expected) assert.equal(response.body.error, expected)
+    }
+  }
+  await denied('platformCatalog', admin, undefined, 'SCOPE_FORBIDDEN')
+  await denied('productCatalog', platform, undefined, 'SCOPE_FORBIDDEN')
+  await denied('enterpriseCatalog', buyer, undefined, 'SCOPE_FORBIDDEN')
+  await denied('state', product)
+  await denied('productCatalog', product, { scope: 'platform' }, 'INVALID_REQUEST')
+  const key = 'payment'
+  const publish = { key, op: 'publish', fields: {}, label: '款项', required: [], sourceVersion: 0 }
+  const grant = {
+    key,
+    op: 'grant',
+    target: 'gongwuhou',
+    actions: ['apply', 'approve', 'review', 'pay'],
+    extend: true,
+  }
+  async function change(
+    scope: 'platform' | 'product' | 'enterprise',
+    revision: number,
+    input: object,
+  ) {
+    const actor = { platform, product, enterprise: admin }[scope]
+    const body = { ...input, revision, requestId: 'configure_' + revision }
+    const op = `${scope}Change` as const
+    const r = await run(op, actor, body)
+    assert.equal(r.value, revision + 1)
+    assert.equal((await run(op, actor, body, true)).value, revision + 1)
+  }
+  await change('platform', 0, publish)
+  assert.equal((await run('productCatalog', product)).value.items.length, 0)
+  await change('platform', 1, grant)
+  const project = { label: '项目名称', type: 'text', max: 60 }
+  await change('product', 2, {
+    ...publish,
+    sourceVersion: 1,
+    fields: { project },
+    required: ['project'],
+  })
+  await change('product', 3, { ...grant, target: 'ideal' })
+  const bind = {
+    ...publish,
+    sourceVersion: 1,
+    organizationVersion: 1,
+    assignments: { apply: 'buyer', approve: 'manager', review: 'finance', pay: 'cashier' },
+    readers: ['director'],
+  }
+  await change('enterprise', 4, bind)
+  const config = (await run('state', admin)).value.config
+  config.version++
+  config.arrays.at(-1).posts.safety = config.arrays.at(-1).posts.buyer
+  await denied('publish', admin, config, 'ORG_COMMAND_REQUIRED')
+  const arrayId = 'res_payment',
+    number = '材料款001',
+    matter = { arrayId, number }
+  const values = {
+    payer: '理想建设集团',
+    payee: '建材公司',
+    purpose: '钢材款',
+    currency: 'CNY',
+    requested_cents: 1000000,
+    project: '杭州一期',
+  }
+  const order = {
+    ...matter,
+    expectedVersion: 0,
+    definitionVersion: 2,
+    values,
+    requestId: 'pay01',
+    action: 'apply',
+  }
+  await denied('paymentOperate', 'zhou/safety', order, 'ARRAY_FORBIDDEN')
+  await denied('paymentOperate', manager, order, 'ACTION_FORBIDDEN')
+  const first = await run('paymentOperate', buyer, order)
+  assert.equal(JSON.stringify(first.trace).includes(values.payee), false)
+  assert.deepEqual((await run('paymentOperate', buyer, order, true)).value, first.value)
+  await change('product', 5, {
+    ...publish,
+    sourceVersion: 1,
+    fields: { project: { ...project, label: '工程项目' }, extra: { ...project, label: '合同号' } },
+    required: ['project', 'extra'],
+  })
+  await change('enterprise', 6, { ...bind, sourceVersion: 2, organizationVersion: 2 })
+  const confirm = {
+    ...order,
+    action: 'approve',
+    expectedVersion: 1,
+    requestId: 'pay02',
+    values: { approved_cents: 960000 },
+  }
+  await denied(
+    'paymentOperate',
+    manager,
+    { ...confirm, values: { approved_cents: 1200000 } },
+    'OVER_REQUESTED',
+  )
+  await run('paymentOperate', manager, confirm)
+  await run('paymentOperate', 'zhang/finance', {
+    ...order,
+    action: 'review',
+    expectedVersion: 2,
+    requestId: 'pay03',
+    values: {},
+  })
+  await run('paymentOperate', 'chen/cashier', {
+    ...order,
+    action: 'pay',
+    expectedVersion: 3,
+    requestId: 'pay04',
+    values: { paid_cents: 960000, paid_at: new Date().toISOString(), proof: 'P001' },
+  })
+  await restart()
+  const director = 'li/director'
+  const detail = (await run('paymentDetail', director, matter)).value
+  assert.equal(detail.matter.values.proof, 'P001')
+  assert.equal(detail.matter.values.project, '杭州一期')
+  assert.equal(detail.fields.project.label, '项目名称')
+  assert.deepEqual(detail.matter.address.array.lineage, { platform: 1, product: 1, enterprise: 1 })
+  assert.deepEqual(
+    detail.events.map((a: { operator: { user: { id: string } } }) => a.operator.user.id),
+    ['lin', 'wang', 'zhang', 'chen'],
+  )
+  const restricted = (await run('paymentDetail', buyer, matter)).value
+  assert.equal(restricted.matter.values.proof, undefined)
+  assert.equal(restricted.events.at(-1).changes.proof, undefined)
+  const totals = (await run('paymentOverview', director, { arrayId })).value.totals
+  assert.deepEqual(totals, {
+    count: 1,
+    currency: 'CNY',
+    requested_cents: 1000000,
+    approved_cents: 960000,
+    paid_cents: 960000,
+  })
+  const report = (
+    await run('report', director, {
+      arrayId,
+      measure: 'paid_cents',
+      where: [{ field: 'project', op: 'eq', value: '杭州一期' }],
+    })
+  ).value
+  assert.equal(report.totals.rows[0].records, 1)
+  assert.equal(report.totals.rows[0].total, 960000)
+  assert.equal(report.rows.rows[0].$number, number)
+  await denied(
+    'paymentOperate',
+    buyer,
+    { ...order, number: '材料款002', requestId: 'new' },
+    'STALE_DEFINITION',
+  )
+  await change('platform', 7, { key, op: 'revoke', target: 'gongwuhou' })
+  await denied('paymentDetail', director, matter, 'ARRAY_FORBIDDEN')
+  await denied('paymentOperate', buyer, order, 'ARRAY_FORBIDDEN')
+  await denied('report', director, { arrayId }, 'ARRAY_FORBIDDEN')
+  assert.equal((await run('enterpriseCatalog', admin)).value.items[0].active, false)
+  await change('platform', 8, grant)
+  assert.deepEqual((await run('paymentDetail', director, matter)).value, detail)
+})

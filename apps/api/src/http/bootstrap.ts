@@ -6,7 +6,10 @@ import { FastifyAdapter } from '@nestjs/platform-fastify'
 import { HttpModule } from './http.module.ts'
 
 export async function startServer(folder: string, port: number, options: PlatformOptions = {}) {
-  const adapter = new FastifyAdapter({ bodyLimit: 1024 * 1024 - 1 })
+  const adapter = new FastifyAdapter({
+    routerOptions: { ignoreTrailingSlash: true },
+    bodyLimit: 1024 * 1024 - 1,
+  })
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     const ids = requestIds(request)
     reply.header('X-Request-Id', ids.requestId)

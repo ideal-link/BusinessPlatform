@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common'
 import assert from 'node:assert/strict'
 import { RequestQueue } from './data/data.module.ts'
 import { AccessService, createRequestIds } from './access/access.module.ts'
-import type { AdminContext, PostContext, Session } from './access/access.module.ts'
+import type { AdminContext, PostContext, Session, ResourceContext } from './access/access.module.ts'
 import {
   OrganizationPort,
   ArraysPort,
@@ -10,8 +10,10 @@ import {
   QueryPort,
   WorkspacePort,
   EventsPort,
+  ResourcesPort,
+  PaymentsPort,
 } from './ports.ts'
-import type { RequestIds } from '@ideal-link/database'
+import type { RequestIds, ResourceScope } from '@ideal-link/database'
 import type { OperationName } from '@ideal-link/contracts/routes'
 import type { Trace } from '@ideal-link/contracts/model'
 import * as dto from './inputs.ts'
@@ -28,6 +30,8 @@ export class PlatformService {
     private readonly arrays: ArraysPort,
     private readonly records: RecordsPort,
     private readonly query: QueryPort,
+    private readonly resources: ResourcesPort,
+    private readonly payments: PaymentsPort,
     private readonly events: EventsPort,
   ) {}
 
@@ -40,8 +44,25 @@ export class PlatformService {
       execute(await this.access.resolve(actor, 'post', ids), input, job)
   }
 
+  private resource(scope: ResourceScope, write = false): Action {
+    return async (actor, input, ids) =>
+      execute(this.access.resource(actor, scope, ids), input, (ctx, v) => {
+        if (write) return this.resources.execute(ctx, dto.resource.parse(v))
+        dto.empty.parse(v)
+        return this.resources.catalog(ctx)
+      })
+  }
   // Register operations once. The context and call log belong to each invocation.
   private readonly actions: Record<OperationName, Action> = {
+    platformCatalog: this.resource('platform'),
+    platformChange: this.resource('platform', true),
+    productCatalog: this.resource('product'),
+    productChange: this.resource('product', true),
+    enterpriseCatalog: this.resource('enterprise'),
+    enterpriseChange: this.resource('enterprise', true),
+    paymentOverview: this.post((ctx, v) => this.payments.overview(ctx, dto.overview.parse(v))),
+    paymentDetail: this.post((ctx, v) => this.payments.detail(ctx, dto.detail.parse(v))),
+    paymentOperate: this.post((ctx, v) => this.payments.operate(ctx, dto.payment.parse(v))),
     state: async (actor, _input, ids) =>
       execute(await this.access.resolve(actor, 'either', ids), undefined, (ctx) =>
         this.workspace.state(ctx),
@@ -67,17 +88,28 @@ export class PlatformService {
     // Resolve identity after preceding writes, including handovers, commit.
     const result = await this.queue.run(() => this.actions[op as OperationName](actor, input, ids))
     // Wake consumers only after the request leaves the serial write queue.
-    if (op === 'record' || op === 'publish' || op === 'orgExecute') this.events.notify()
+    if (
+      op === 'record' ||
+      op === 'publish' ||
+      op === 'orgExecute' ||
+      op.endsWith('Change') ||
+      op === 'paymentOperate'
+    )
+      this.events.notify()
     return result
   }
 }
 
-type Handler<T extends Session> = (ctx: T, input: unknown) => Promise<unknown>
+type Handler<T extends Session | ResourceContext> = (ctx: T, input: unknown) => Promise<unknown>
 type Action = (
   actor: string,
   input: unknown,
   ids: RequestIds,
 ) => Promise<{ value: unknown; trace: Trace[] }>
-async function execute<T extends Session>(ctx: T, input: unknown, job: Handler<T>) {
+async function execute<T extends Session | ResourceContext>(
+  ctx: T,
+  input: unknown,
+  job: Handler<T>,
+) {
   return { value: await job(ctx, input), trace: ctx.log.trace }
 }

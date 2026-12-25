@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { useState, useRef, useEffect } from 'react'
 import {
   Network,
+  PackageOpen,
+  Wallet,
   Blocks,
   ShieldCheck,
   ClipboardPlus,
@@ -28,10 +30,34 @@ import { Organization } from './organization.tsx'
 import { Catalog, Grants } from './catalog.tsx'
 import { Workbench, ReportPage } from './operations.tsx'
 import { EventHistory } from './events.tsx'
+import { ResourcePanel } from '@ideal-link/array-designer'
+import { Payments } from './payments.tsx'
+import { useApp } from './shared.tsx'
 import './style.css'
-const icons = [Network, Blocks, ShieldCheck, ClipboardPlus, ChartNoAxesCombined]
+import '@ideal-link/array-designer/style.css'
+function Inherited() {
+  const { api, jump } = useApp()
+  return <ResourcePanel scope="enterprise" api={api} selected={jump.array?.replace(/^res_/, '')} />
+}
+const icons = [
+  Network,
+  Blocks,
+  ShieldCheck,
+  ClipboardPlus,
+  ChartNoAxesCombined,
+  PackageOpen,
+  Wallet,
+]
 import { uid } from './shared.tsx'
 const errors: Record<string, string> = {
+  STALE_MATTER: '单号已用或单据已更新，请刷新并核对。',
+  OVER_REQUESTED: '核定金额不能超过申请金额',
+  PAYMENT_MISMATCH: '实付金额须与核定金额一致',
+  INVALID_MATTER_NO: '单号仅支持字母、中文、数字、下划线和连字符',
+  INVALID_PAYMENT_TIME: '请检查本机时间，打款时间须在复核后且不晚于当前时间',
+  ACTION_FORBIDDEN: '该岗位没有此操作权限',
+  INVALID_CENTS: '金额应为正数且最多两位小数',
+  MATTER_NOT_FOUND: '未找到该单号',
   ORG_IN_USE: '该对象已有任职、授权或业务引用，不能直接移除。',
   INVALID_ORG_COMMAND: '请填写变更事由并检查组织信息',
   INVALID_MANAGER: '组织管理员岗位需要先解除管理权限',
@@ -111,9 +137,11 @@ function App() {
     const picked =
       j.actor ??
       roster.current.find((a) => a.postId === j.post)?.id ??
-      (actor !== 'admin' ? actor : p === 3 ? 'lin/buyer' : 'wang/manager')
+      (actor !== 'admin' ? actor : p === 3 || p === 6 ? 'lin/buyer' : 'wang/manager')
     const next =
-      p < 3 ? 'admin' : (roster.current.find((a) => a.id === picked)?.id ?? roster.current[0]?.id)
+      p < 3 || p === 5
+        ? 'admin'
+        : (roster.current.find((a) => a.id === picked)?.id ?? roster.current[0]?.id)
     if (!next) return message('请先给一个岗位安排任职人员')
     setNavigating(true)
     const current = ++seq.current
@@ -166,7 +194,7 @@ function App() {
         <button onClick={() => go(0)}>重新连接</button>
       </main>
     )
-  const Comp = [Organization, Catalog, Grants, Workbench, ReportPage][page]
+  const Comp = [Organization, Catalog, Grants, Workbench, ReportPage, Inherited, Payments][page]
   return (
     <ctx.Provider value={{ view, actor, jump, go, api, message, publish, changeOrg }}>
       {menu && <div className="shade" onClick={() => setMenu(false)} />}
@@ -187,7 +215,8 @@ function App() {
           </div>
         </div>
         <nav>
-          {nav.map((s, i) => {
+          {[0, 1, 5, 2, 3, 6, 4].map((i) => {
+            const s = nav[i]
             const Icon = icons[i]
             return (
               <div key={s}>
@@ -201,13 +230,17 @@ function App() {
           })}
         </nav>
         <div className="grow" />
+        <div className="upstream-links">
+          <a href="/platform/">共效社后台 ↗</a>
+          <a href="/product/">公务侯后台 ↗</a>
+        </div>
         <button className="sdkbox" onClick={() => showJson(true)}>
           <span className="row">
             <CodeXml />
             Data SDK
           </span>
           <span className="status">
-            <i /> 已连接 · v0.6.0
+            <i /> 已连接 · v0.7.0
           </span>
         </button>
       </aside>
@@ -218,7 +251,7 @@ function App() {
               <Menu />
             </button>
             <span className="crumb">
-              {page < 3 ? '配置中心' : '业务工作台'}
+              {page < 3 || page === 5 ? '配置中心' : '业务工作台'}
               <ChevronRight size={14} />
             </span>
             <b>{nav[page]}</b>
@@ -232,7 +265,7 @@ function App() {
                 <span className="avatar c3">
                   <UserRound size={17} />
                 </span>
-                平台管理员
+                企业管理员
               </span>
             ) : (
               <Select

@@ -206,6 +206,7 @@ export function ReportPage() {
   const arrs = view.catalog.filter((a) => Object.keys(a.fields).length > 0)
   const [picked, pick] = useState(jump.array ?? '')
   const cur = arrs.find((a) => a.id === picked) ?? arrs[0]
+  const matter = cur?.matter
   const base = cur?.kind === 'base'
   const link = (key: string, value: unknown) =>
     view.references[key]?.find((r) => r.id === value)?.name ?? String(value)
@@ -304,8 +305,8 @@ export function ReportPage() {
       title="经营取数"
       sub="只展示当前岗位可读的数元。点击明细追溯原始动作，点击数元名查看历次定义。"
     >
-      <button onClick={() => go(3, { actor, array: arrayId })}>
-        岗位录入
+      <button onClick={() => go(matter ? 6 : 3, { actor, array: arrayId })}>
+        {matter ? '款项办理' : '岗位录入'}
         <ArrowUpRight />
       </button>
     </Title>
@@ -365,8 +366,12 @@ export function ReportPage() {
                   ...(base
                     ? []
                     : ([
-                        ['$user', '经办人'],
-                        ['$day', '日期'],
+                        ...(matter
+                          ? [['$number', '单号']]
+                          : [
+                              ['$user', '经办人'],
+                              ['$day', '日期'],
+                            ]),
                         ['$definitionVersion', '定义版本'],
                       ] as [string, string][])),
                   ...items,
@@ -375,6 +380,11 @@ export function ReportPage() {
               />
             </label>
           </div>
+          {matter && (
+            <p className="tip">
+              每个单号按当前值统计一次，金额单位为分。点击单号查看完整办理过程。
+            </p>
+          )}
           {base && (
             <p className="tip">
               基础数组 · {cur.scope && scopes[cur.scope]}　
@@ -508,7 +518,7 @@ export function ReportPage() {
             </section>
             <section className="panel">
               <div className="tools row spread">
-                <h2>{base ? '组织明细' : '原始记录'}</h2>
+                <h2>{base ? '组织明细' : matter ? '款项明细' : '原始记录'}</h2>
                 <small>第 {1 + offset / 15} 页</small>
               </div>
               <div className="scroll">
@@ -517,8 +527,8 @@ export function ReportPage() {
                     <tr>
                       {!base && (
                         <>
-                          <th>登记时间</th>
-                          <th>经办人</th>
+                          <th>{matter ? '更新时间' : '登记时间'}</th>
+                          <th>{matter ? '单号' : '经办人'}</th>
                         </>
                       )}
                       {keys.map((k) => (
@@ -550,11 +560,20 @@ export function ReportPage() {
                   </thead>
                   <tbody>
                     {report.rows.rows.map((r) => (
-                      <tr key={r.$event} onClick={base ? undefined : () => detailFor(r.$event)}>
+                      <tr
+                        key={r.$event}
+                        onClick={
+                          base
+                            ? undefined
+                            : matter
+                              ? () => go(6, { actor, number: String(r.$number) })
+                              : () => detailFor(r.$event)
+                        }
+                      >
                         {!base && (
                           <>
-                            <td>{date(String(r.$at))}</td>
-                            <td>{getName(r.$user)}</td>
+                            <td>{date(String(matter ? r.$lastAt : r.$at))}</td>
+                            <td>{matter ? r.$number : getName(r.$user)}</td>
                           </>
                         )}
                         {keys.map((k) => (

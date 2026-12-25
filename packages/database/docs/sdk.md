@@ -1,6 +1,6 @@
 # 在业务系统接入公务云数据 SDK
 
-`@ideal-link/database` 0.6.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务和 SQLite WASM。
+`@ideal-link/database` 0.7.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务和 SQLite WASM。
 
 ## 先试跑一次
 
@@ -17,14 +17,25 @@ pnpm run demo:payment
 
 ## 在另一个项目安装
 
-在 BusinessPlatform 根目录执行 `pnpm --filter @ideal-link/database pack`，把生成的 `ideal-link-database-0.6.0.tgz` 复制到目标后端目录。以下命令在目标目录执行。
+在 BusinessPlatform 根目录执行 `pnpm --filter @ideal-link/database pack`，把生成的 `ideal-link-database-0.7.0.tgz` 复制到目标后端目录。以下命令在目标目录执行。
 
 ```sh
-npm install ./ideal-link-database-0.6.0.tgz
+npm install ./ideal-link-database-0.7.0.tgz
 node ./node_modules/@ideal-link/database/examples/sdk.mjs
 ```
 
 包没有发布到公共 npm。业务前端只请求自己的 BFF。当前应由一个服务进程持有企业数据文件。多个 BFF 实例需要访问同一企业时，集中在一处数据服务打开文件，其他实例通过内部接口访问。仓库尚未提供独立的 HTTP 服务或分布式写入协调。
+
+## 三级数组的继承与授权
+
+可信服务端使用 `db.resources.catalog(scope)` 读取目录，使用 `db.resources.execute(scope, command, context)` 写入。宿主核验管理员身份并决定 scope。岗位客户端不提供这两个接口。参见[完整命令与断言](../test/resources.test.mjs)。
+
+1. 共效社 `platform` 建立稳定数组键。内置 `payment` 的核心数元和金额规则固定，其他键创建独立登记数组。`publish` 只传本级数元和本级必填键。上游版本用 `sourceVersion` 指定，根级为 0。
+2. `grant` 明确指定目标、动作集合与扩展许可。公务侯 `product` 继承后单独发布，并在上级范围内分配给企业。每一级的 `own` 保留已经采用的版本，`source` 给出当前可采用的版本。升级须下级再次发布。
+3. 企业 `enterprise` 发送 `organizationVersion`、动作岗位映射 `assignments` 和额外查阅岗 `readers`。每数组最多三个企业扩展数元。SDK 写入真实的企业、部门、岗位授权，并把三级版本写入 `address.array.lineage`。发起岗固定为责任岗。上级收窄或撤销授权后，已有客户端也按最新权限执行。
+4. 每条命令携带目录 `revision` 和唯一 `requestId`。相同命令重试返回原修订号。配置快照、受影响的组织版本和事件在同一个事务内写入。已发布的键、类型、引用对象和单位不可更换。历史追溯先检查当前读权，再取原版本。
+
+当前按租户保存一个产品和一家企业的配置链。管理动作只发布配置，不向上级复制企业的业务值。扩展数元在发起环节填写，金额在 SDK 中使用整数分。款项使用 `operate`、`getMatter`、`listOperations`、`paymentTotals`，通用数组使用 `recordFact`。按单据汇总应选择 `grain: 'current'`。
 
 ## 业务开发人员怎么调用
 
@@ -196,6 +207,7 @@ const page = await db.events.read({ traceId: context.traceId, limit: 20 })
 | configuration.published | 没有组织变动的配置发布，包括授权调整，按 organizationVersion 找对应版本 |
 | fact.recorded | 一次独立登记 |
 | matter.operated | 一次事项办理，附办理版本 |
+| resource.publish / resource.grant / resource.revoke | 三级配置、分配或收回，附管理范围、数组键、修订号 |
 
 事件记录身份、版本、动作及变更键等元数据，不复制数元值。授权按当前版本同步生效。初始化配置、预览、取数、幂等重放和事务回滚均不追加事件。升级时保留旧业务数据，从升级后的新提交开始记录平台事件，不补造旧事件。事件日志 gwy_platform_event 和订阅进度 gwy_event_cursor 由 ObjectStack 管理，与原加班示例的发件箱分开。
 

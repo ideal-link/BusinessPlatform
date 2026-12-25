@@ -15,6 +15,19 @@ export async function openDatabase({ directory, tenant, organization, resume = f
     organization: structuredClone(organization),
   });
   return Object.freeze({
+    resources: Object.freeze({
+      catalog: layer.resourceCatalog,
+      execute: async (scope, command, request) => {
+        assert.ok(
+          request === undefined || (typeof request?.adminId === 'string' && request.adminId.trim()),
+          'INVALID_REQUEST_CONTEXT',
+        );
+        const ctx = bindContext(request, tenant, company, {
+          adminId: request?.adminId ?? 'system',
+        });
+        return layer.resourceExecute(scope, command, ctx);
+      },
+    }),
     organization: Object.freeze({
       definitions: () =>
         Object.entries(schemas).map(([key, [label, fields]]) => ({

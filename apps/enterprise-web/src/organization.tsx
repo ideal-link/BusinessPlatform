@@ -342,7 +342,7 @@ export function Organization() {
                   <button
                     className="arrline"
                     key={a.id}
-                    onClick={() => go(2, { post: selected, array: a.id })}
+                    onClick={() => go(a.lineage ? 5 : 2, { post: selected, array: a.id })}
                   >
                     <span className="row">
                       <Blocks />
@@ -358,9 +358,16 @@ export function Organization() {
                   className="tint"
                   disabled={!people(selected).length}
                   onClick={() =>
-                    go(arrays(selected).some((a) => a.posts[selected].actions.length) ? 3 : 4, {
-                      post: selected,
-                    })
+                    go(
+                      arrays(selected).some((a) => a.definition === 'payment')
+                        ? 6
+                        : arrays(selected).some((a) => a.posts[selected].actions.length)
+                          ? 3
+                          : 4,
+                      {
+                        post: selected,
+                      },
+                    )
                   }
                 >
                   以此岗位进入工作台

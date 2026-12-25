@@ -11,6 +11,12 @@ import type {
 
 // Only data contracts cross the browser boundary. Never export an SDK handle.
 export type {
+  ResourceCommand,
+  ResourceCatalog,
+  ResourceScope,
+  ResourceRelease,
+  ResourceItem,
+  PaymentCommand,
   BaseKind,
   BaseRule,
   Definition,
@@ -150,3 +156,14 @@ export function updateDefinition(o: Org, next: Definition) {
     }
   }
 }
+
+export type PaymentOverview = {
+  totals: Awaited<ReturnType<Client['paymentTotals']>>
+  entries: Awaited<ReturnType<Client['listOperations']>>
+}
+export type PaymentDetail = {
+  matter: Awaited<ReturnType<Client['getMatter']>>
+  events: OperationRows
+  fields: Record<string, import('@ideal-link/database').Unit>
+}
+type OperationRows = Awaited<ReturnType<Client['listOperations']>>['rows']

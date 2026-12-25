@@ -1,6 +1,6 @@
 # 公务云 Data SDK
 
-`@ideal-link/database` · 0.6.0 · Node.js 24 · ObjectStack
+`@ideal-link/database` · 0.7.0 · Node.js 24 · ObjectStack
 
 服务端用这个 SDK 把数组分配到企业、部门和岗位，记录每次操作，再按权限查询、汇总和追溯。要在网页上配置组织、数组和数元，请打开 [BusinessPlatform 业务平台](../../README.md)。
 
@@ -23,6 +23,7 @@ pnpm run demo:sdk
 | --- | --- |
 | 安装依赖、打开数据库、写一笔数据 | [安装与调用](docs/sdk.md) · [TypeScript 接口](sdk.d.mts) |
 | 建部门、设岗位、安排任职、配置引用 | [组织基础数组与授权](docs/sdk.md#组织也是数组) |
+| 发布标准并分配给产品与企业 | [三级数组](docs/sdk.md#三级数组的继承与授权) · [款项验收](../../docs/payment.md) |
 | 调整数元，保留历史数据 | [发布规则和版本管理](docs/sdk.md#平台人员如何管理变更) |
 | 追踪一次请求，订阅提交后的变更 | [上下文与事件](docs/sdk.md#请求上下文与平台事件) |
 | 理解存储结构和旧系统迁移 | [数据层设计](docs/architecture.md) · [新旧概念对照](docs/legacy-map.md) |

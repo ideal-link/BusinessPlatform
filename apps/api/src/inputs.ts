@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { OrgChange } from '@ideal-link/database'
+import type { OrgChange, ResourceCommand } from '@ideal-link/database'
 import type { Org } from '@ideal-link/contracts/model'
 
 // Validate the transport shape here. Dynamic fields, references, grants and
@@ -81,3 +81,15 @@ export const events = z
     traceId: id.regex(/^[a-zA-Z0-9_.:-]{1,96}$/).optional(),
   })
   .optional()
+
+export const empty = z.strictObject({}).optional()
+export const resource = z.custom<ResourceCommand>(
+  (v) => object(v) && typeof v.op === 'string' && typeof v.key === 'string',
+)
+export const overview = z.strictObject({ arrayId: id, offset: offset.optional() })
+export const detail = z.strictObject({ arrayId: id, number: id })
+export const payment = fact.extend({
+  number: id,
+  expectedVersion: offset,
+  definitionVersion: z.number().int().positive(),
+})

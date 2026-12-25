@@ -127,7 +127,13 @@ export function compileArrays(
       post: ref(post),
       ...(ownerDuty ? { duty: ownerDuty } : {}),
       policy: version,
-      array: { id, name, definition, version: spec.version },
+      array: {
+        id,
+        name,
+        definition,
+        version: spec.version,
+        ...(array.lineage ? { lineage: array.lineage } : {}),
+      },
     };
     rows.push({
       name: id + '/' + version,

@@ -1,3 +1,5 @@
+import { ResourcesModule } from './resources/resources.module.ts'
+import { PaymentsModule } from './payments/payments.module.ts'
 import { EventsModule } from './events/events.module.ts'
 import type { PlatformOptions } from './data/ports.ts'
 import { Module } from '@nestjs/common'
@@ -14,6 +16,8 @@ import { PlatformService } from './platform.service.ts'
 @Module({
   imports: [
     AccessModule,
+    ResourcesModule,
+    PaymentsModule,
     OrganizationModule,
     ArraysModule,
     RecordsModule,

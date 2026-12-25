@@ -2,13 +2,22 @@ import type { OperationName } from '@ideal-link/contracts/routes'
 import React, { createContext, useContext } from 'react'
 import { X, Check, ChevronDown, Inbox } from 'lucide-react'
 import type { View, Org, Unit, OrgChange } from '@ideal-link/contracts/model'
-export const nav = ['组织架构', '数组与数元', '岗位授权', '岗位录入', '经营取数']
+export const nav = [
+  '组织架构',
+  '数组与数元',
+  '岗位授权',
+  '岗位录入',
+  '经营取数',
+  '继承数组',
+  '款项办理',
+]
 export type Jump = {
   post?: string
   array?: string
   definition?: string
   actor?: string
   event?: string
+  number?: string
 }
 export const ctx = createContext<{
   view: View

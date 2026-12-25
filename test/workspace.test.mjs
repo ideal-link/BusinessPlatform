@@ -28,7 +28,18 @@ test('浏览器通过共享契约取路由和模型，不依赖后端或 SDK 运
   const web = await manifest('apps/enterprise-web')
   assert.equal(web.dependencies['@ideal-link/contracts'], 'workspace:*')
   assert.ok(!Object.hasOwn(web.dependencies, '@ideal-link/database'))
-  for (const dir of ['apps/enterprise-web/src', 'packages/contracts/dist']) {
+  const clients = ['apps/platform-admin', 'apps/product-admin', 'apps/enterprise-web']
+  for (const app of clients) {
+    const pkg = await manifest(app)
+    assert.equal(pkg.dependencies['@ideal-link/array-designer'], 'workspace:*')
+    assert.ok(!Object.hasOwn(pkg.dependencies, '@ideal-link/database'))
+  }
+  for (const dir of [
+    ...clients.map((d) => d + '/src'),
+    'packages/array-designer/src',
+    'packages/array-designer/dist',
+    'packages/contracts/dist',
+  ]) {
     for (const name of await readdir(dir, { recursive: true })) {
       if (!/\.(?:js|tsx?)$/.test(name) || name.endsWith('.d.ts')) continue
       const file = resolve(dir, name)

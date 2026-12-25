@@ -11,7 +11,11 @@ import { openPlatform } from '../apps/api/build/src/platform.js'
 test('迁入工作区后保留原始动作、组织版本和已有事件，交接后可独立重启', async (t) => {
   const priorDir = process.argv.slice(2).find((arg) => arg !== '--')
   assert.ok(priorDir, '请提供已安装依赖并完成构建的旧版业务平台目录')
-  const compiled = resolve(priorDir, 'build/src/platform.js')
+  const workspace = existsSync(resolve(priorDir, 'apps/api/build/src/platform.js'))
+  const compiled = resolve(
+    priorDir,
+    workspace ? 'apps/api/build/src/platform.js' : 'build/src/platform.js',
+  )
   const previous = await import(
     pathToFileURL(existsSync(compiled) ? compiled : resolve(priorDir, 'src/platform.ts')).href
   )
@@ -51,9 +55,12 @@ test('迁入工作区后保留原始动作、组织版本和已有事件，交�
   } else {
     await admin('publish', cfg)
   }
-  // Only the last pre-workspace release exposes the platform journal.
+  // The original workspace and the last pre-workspace release expose a journal.
   // Earlier servers can reject an unknown admin operation as a role error.
-  const routes = resolve(priorDir, 'build/src/routes.js')
+  const routes = resolve(
+    priorDir,
+    workspace ? 'packages/contracts/dist/routes.js' : 'build/src/routes.js',
+  )
   const hasJournal = existsSync(routes) && (await import(pathToFileURL(routes).href)).routes.events
   const before = hasJournal ? (await admin('events')).rows : []
   if (hasJournal) {

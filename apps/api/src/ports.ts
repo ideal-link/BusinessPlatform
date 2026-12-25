@@ -1,5 +1,8 @@
 import type {
   Command,
+  PaymentCommand,
+  ResourceCommand,
+  ResourceCatalog,
   EventQuery,
   EventSource,
   Operation,
@@ -8,9 +11,16 @@ import type {
   Source,
   Unit,
 } from '@ideal-link/database'
-import type { AdminContext, PostContext, Session } from './access/access.module.ts'
+import type { ResourceContext, AdminContext, PostContext, Session } from './access/access.module.ts'
 import type { AdminData, PostData } from './data/ports.ts'
-import type { Org, Preview, Report, View } from '@ideal-link/contracts/model'
+import type {
+  PaymentOverview,
+  PaymentDetail,
+  Org,
+  Preview,
+  Report,
+  View,
+} from '@ideal-link/contracts/model'
 
 // Module contracts double as Nest injection tokens. No implementation imports.
 export abstract class WorkspacePort {
@@ -53,4 +63,20 @@ export abstract class QueryPort {
 export abstract class EventsPort {
   abstract history(ctx: AdminContext, input?: EventQuery): ReturnType<EventSource['read']>
   abstract notify(): void
+}
+
+export abstract class ResourcesPort {
+  abstract catalog(ctx: ResourceContext): Promise<ResourceCatalog>
+  abstract execute(ctx: ResourceContext, command: ResourceCommand): Promise<number>
+}
+export abstract class PaymentsPort {
+  abstract overview(
+    ctx: PostContext,
+    input: { arrayId: string; offset?: number },
+  ): Promise<PaymentOverview>
+  abstract detail(
+    ctx: PostContext,
+    input: { arrayId: string; number: string },
+  ): Promise<PaymentDetail>
+  abstract operate(ctx: PostContext, command: PaymentCommand): Promise<Receipt>
 }

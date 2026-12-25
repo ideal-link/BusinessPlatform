@@ -6,10 +6,14 @@
 
 ```mermaid
 flowchart TD
-  H["React / HTTP"] --> A["请求校验与身份解析"]
+  C["共效社"] --> X["共享数组数元编辑器"]
+  W["公务侯"] --> X
+  H["企业业务平台"] --> X
+  X --> A
+  H --> A["请求校验与身份解析"]
   S["进程内脚本"] --> A
   A --> P["模块接口"]
-  P --> M["组织与配置"]
+  P --> M["组织与三级授权"]
   P --> B["岗位登记与取数"]
   M --> D["数据适配器"]
   B --> D
@@ -26,12 +30,15 @@ flowchart TD
 
 | 应用或包 | 职责 | 允许的工作区依赖 |
 | --- | --- | --- |
-| [enterprise-web](../apps/enterprise-web) | 企业工作台和配置页面 | 通过 contracts 使用路由、类型和浏览器可用的模型函数 |
+| [platform-admin](../apps/platform-admin) | 共效社标准、扩展与产品授权 | array-designer |
+| [product-admin](../apps/product-admin) | 公务侯继承与企业授权 | array-designer |
+| [array-designer](../packages/array-designer) | 数元编辑与校验、版本采用、授权和岗位分配 | contracts |
+| [enterprise-web](../apps/enterprise-web) | 企业工作台和配置页面 | array-designer 和 contracts |
 | [api](../apps/api) | NestJS 接口、权限、事件调度、静态资源托管 | contracts 和 database |
 | [contracts](../packages/contracts) | 共享路由、视图类型、数组与授权模型 | 仅在类型检查时引用 SDK 声明 |
 | [database](../packages/database) | 组织版本、数据写入、查询、事务与事件进度 | 无内部上游依赖，保留独立包名和发布入口 |
 
-前后端通过包名导入共享契约，禁止相互引用源文件。SDK 以 `workspace:*` 直接链接，修改数据层后即可联合验证。构建结果分别位于 `packages/contracts/dist`、`apps/api/build` 和 `apps/enterprise-web/dist`。SDK 使用 ESM 源文件和类型声明，无需编译。服务启动时仍在一个进程中提供网页和 API。
+前后端通过包名导入共享契约，禁止相互引用源文件。SDK 以 `workspace:*` 直接链接，修改数据层后即可联合验证。API 编译到 `apps/api/build`，其他构建结果在各应用或包的 `dist` 目录。SDK 使用 ESM 源文件和类型声明，无需编译。服务启动时仍在一个进程中提供网页和 API。
 
 ## 模块接口
 
@@ -39,6 +46,8 @@ flowchart TD
 
 | 模块 | 接口 | 操作 |
 | --- | --- | --- |
+| [三级配置](../apps/api/src/resources/resources.module.ts) | ResourcesPort | `platform`、`product`、`enterprise` 各有 `Catalog` 读目录和 `Change` 发布、授权或撤权 |
+| [款项](../apps/api/src/payments/payments.module.ts) | PaymentsPort | `paymentOperate` 办理、`paymentOverview` 汇总、`paymentDetail` 查询单据和历史 |
 | [工作台](../apps/api/src/workspace/workspace.module.ts) | WorkspacePort | `state` 按身份返回配置或授权目录 |
 | [组织](../apps/api/src/organization/organization.module.ts) | OrganizationPort | `orgPreview`、`orgExecute`、`orgHistory` 管理部门、人岗和变更记录 |
 | [数组](../apps/api/src/arrays/arrays.module.ts) | ArraysPort | `preview`、`publish`、`directory`、`history` 管理定义、授权、基础数组和数元版本 |
@@ -47,6 +56,13 @@ flowchart TD
 | [平台事件](../apps/api/src/events/events.module.ts) | EventsPort | `events` 供管理员查提交日志，`notify()` 仅供服务端唤醒订阅者 |
 
 普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [DTO 校验](../apps/api/src/inputs.ts)、路由、操作的身份要求以及新旧接口测试。新增写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。
+
+## 三级配置与办理
+
+- [演示路径](payment.md)中，共效社、公务侯和企业分别使用 `platform-admin`、`product-admin`、`admin`。服务端将路由绑定到管理层级，核验演示身份后由适配器提供限定范围的 `ResourceData`。上两级的资源接口只返回配置和分配目标，不提供企业岗位客户端。
+- 目录为 `POST /api/{platform|product|enterprise}/resources`，变更在路径后加 `/change`。上两级分别授权给 `gongwuhou` 和当前企业，企业通过 `publish` 分配岗位。授予、收回、发布命令按全局配置修订号检查并发。企业发布另验组织版本。见 [SDK 类型](../packages/database/sdk.d.mts)。
+- 款项采用 `POST /api/payments/operate`、`/api/payments/overview` 和 `/api/payments/detail`，始终按当前任职验证权限。经营取数对事项使用 `current`，对独立登记使用 `actions`。按单号查询显示发起地址和原版本的数元名称，按操作记录显示各次经办人。
+- 保留原企业本地数组和岗位授权。继承数组使用保留的 `res_` 前缀，普通配置发布接口拒绝改写这些绑定及其定义。组织变更仍由组织命令处理。
 
 ## 数据适配器
 
@@ -60,7 +76,7 @@ flowchart TD
 
 ## 请求上下文
 
-[HTTP 入口](../apps/api/src/http/http.module.ts)保留 `POST /api` 和 12 个按操作命名的接口。[进程内入口](../apps/api/src/platform.ts)无需监听端口。两者都进入同一组模块。
+[HTTP 入口](../apps/api/src/http/http.module.ts)保留 `POST /api` 和按操作命名的接口。[进程内入口](../apps/api/src/platform.ts)无需监听端口。两者都进入同一组模块。
 
 ```sh
 curl -i http://127.0.0.1:3280/api/query/report \
@@ -78,14 +94,14 @@ curl -i http://127.0.0.1:3280/api \
 | --- | --- |
 | `X-Request-Id` | 服务端为每次 HTTP 尝试生成。响应主体中的调用轨迹以 `requestId` 标识本次尝试 |
 | `X-Trace-Id` | 同一链路的 HTTP、SDK 调用轨迹和平台事件共享 `traceId`。外部传入的同名请求头不生效 |
-| `input.requestId` | 登记和组织命令的幂等键。重试时保持编号与载荷不变，平台事件用 `commandId` 记录它 |
+| `input.requestId` | 登记、办理、资源与组织命令的幂等键。重试时保持编号与载荷不变，平台事件用 `commandId` 记录它 |
 | 平台事件 `eventId` | 每条已提交事件的唯一编号，订阅方据此去重。回查业务原始动作应使用登记回执的 `eventId` |
 
 ## 进程内事件
 
 管理员可在「SDK 调用 → 平台事件」或 `POST /api/events/history` 按 `traceId` 查找。可选 `limit` 为 1 至 100，下一页将 `next` 传给 `after`。岗位回查一笔业务使用 `/api/records/event`，仍受数元读权控制。
 
-[SDK 事件说明](../packages/database/docs/sdk.md#请求上下文与平台事件)列出了组织、任职、配置、独立登记与事项办理五类事件。事件只带标识、版本与变更键等元数据。预览、读取、失败回滚和幂等重放不产生新事件。初次建库的六条示例登记也会出现在日志中。
+[SDK 事件说明](../packages/database/docs/sdk.md#请求上下文与平台事件)列出了组织、任职、配置、三级授权、独立登记与事项办理等事件。事件只带标识、版本与变更键等元数据。预览、读取、失败回滚和幂等重放不产生新事件。初次建库的六条示例登记也会出现在日志中。
 
 在服务端启动时按名称注册订阅。下面的调试订阅打印交接编号，不会向外部发送消息。使用编译后的入口，在仓库根目录执行。
 

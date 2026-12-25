@@ -119,12 +119,30 @@ class WebController {
     return readFile(join(webDirectory, 'index.html'), 'utf8')
   }
 
-  @Get('/assets/:file')
-  async asset(@Param('file') file: string, @Res({ passthrough: true }) reply: FastifyReply) {
+  @Get('platform')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  platform() {
+    return readFile(join(webDirectory, '../../platform-admin/dist/index.html'), 'utf8')
+  }
+  @Get('product')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  product() {
+    return readFile(join(webDirectory, '../../product-admin/dist/index.html'), 'utf8')
+  }
+
+  @Get(['/assets/:file', '/:app/assets/:file'])
+  async asset(
+    @Param('app') app: string | undefined,
+    @Param('file') file: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
     if (!/^[a-zA-Z0-9_.-]+\.(css|js)$/.test(file)) throw new NotFoundException()
     reply.type(file.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8')
     try {
-      return await readFile(join(webDirectory, 'assets', file), 'utf8')
+      if (app !== undefined && app !== 'product' && app !== 'platform')
+        throw new NotFoundException()
+      const root = app ? join(webDirectory, '../../' + app + '-admin/dist') : webDirectory
+      return await readFile(join(root, 'assets', file), 'utf8')
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new NotFoundException()
       throw e

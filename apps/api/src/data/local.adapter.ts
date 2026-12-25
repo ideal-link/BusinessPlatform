@@ -1,5 +1,5 @@
 import { openDatabase } from '@ideal-link/database'
-import type { Database } from '@ideal-link/database'
+import type { Database, ResourceScope } from '@ideal-link/database'
 import { mkdir, readFile, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -9,6 +9,7 @@ import type { Org } from '@ideal-link/contracts/model'
 import {
   DataAdapter,
   type AdminData,
+  type ResourceData,
   type AdminRequest,
   type PostData,
   type PostRequest,
@@ -65,6 +66,16 @@ export class LocalDataAdapter extends DataAdapter {
     }
   }
 
+  resources(scope: ResourceScope, request: AdminRequest): ResourceData {
+    return {
+      catalog: () => this.db.resources.catalog(scope),
+      execute: async (command) => {
+        const revision = await this.db.resources.execute(scope, command, request)
+        await this.refresh()
+        return revision
+      },
+    }
+  }
   async post(request: PostRequest): Promise<PostData> {
     const { userId, postId } = request
     const actor = actors(this.current).find((a) => a.userId === userId && a.postId === postId)
@@ -74,6 +85,9 @@ export class LocalDataAdapter extends DataAdapter {
       client
     return {
       actor,
+      operate: client.operate,
+      getMatter: client.getMatter,
+      paymentTotals: client.paymentTotals,
       company: this.current.company.name,
       version: this.current.version,
       catalog,

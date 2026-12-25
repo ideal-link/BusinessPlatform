@@ -14,12 +14,14 @@ class QueryService implements QueryPort {
     )
     assert(entry && Object.keys(entry.fields).length, 'ARRAY_FORBIDDEN')
     const base = entry.kind === 'base'
-    const source: Source = { arrayId, grain: base ? 'current' : 'actions', where }
+    const source: Source = { arrayId, grain: base || entry.matter ? 'current' : 'actions', where }
     const detail = {
       ...source,
       select: base
         ? Object.keys(entry.fields)
-        : ['$at', '$user', '$operatorPost', '$definitionVersion', ...Object.keys(entry.fields)],
+        : entry.matter
+          ? ['$number', '$lastAt', '$definitionVersion', ...Object.keys(entry.fields)]
+          : ['$at', '$user', '$operatorPost', '$definitionVersion', ...Object.keys(entry.fields)],
       limit: 15,
       offset,
     }

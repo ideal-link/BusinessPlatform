@@ -1,6 +1,6 @@
 # 公务云业务平台
 
-在一个工作台里配置组织、岗位和数组，让员工按岗登记，让管理者从原始记录取数。平台使用 React 和 NestJS，通过 [Data SDK 0.6.0](packages/database/README.md) 读写数据。
+共效社定义标准数组，公务侯按产品配置并授权，企业把数组分配到岗位。员工按岗办理，管理者从原始记录取数。平台使用 React 和 NestJS，通过 [Data SDK 0.7.0](packages/database/README.md) 读写数据。
 
 ## 本机启动
 
@@ -15,6 +15,16 @@ pnpm run demo
 
 > 演示环境允许直接切换管理员和岗位身份。仅限本机使用，请使用虚构数据。
 
+## 演示一笔款项
+
+| 入口 | 操作 |
+| --- | --- |
+| [共效社后台](http://127.0.0.1:3280/platform/) | 选「款项」并发布标准，授权给公务侯 |
+| [公务侯后台](http://127.0.0.1:3280/product/) | 继承标准，发布平台版本，授权给企业 |
+| [企业业务平台](http://127.0.0.1:3280/) | 在「继承数组」发布到岗位，再进入「款项办理」 |
+
+按[三级配置与款项验收](docs/payment.md)添加三个必填数元。材料员申请 10,000 元，项目经理核定 9,600 元，财务复核，出纳登记实付。总经理可查 **1 笔款项、4 次办理、实付 9,600 元**。全程使用虚构数据，不发起转账。
+
 ## 试一次到货清点
 
 全新演示库中已有两笔到货，共 20 件。
@@ -25,7 +35,7 @@ pnpm run demo
 
 ## 工作区
 
-本仓库用 pnpm Workspace 管理依赖，Turborepo 按依赖顺序构建。企业前端位于 [apps/enterprise-web](apps/enterprise-web)，NestJS 服务端位于 [apps/api](apps/api)。前后端共用 [路由和数据契约](packages/contracts/src)，只有服务端加载 [Data SDK](packages/database)。原有数据目录仍是仓库根下的 `var/`。
+本仓库用 pnpm Workspace 管理依赖，Turborepo 按依赖顺序构建。[共效社](apps/platform-admin)、[公务侯](apps/product-admin)与[企业](apps/enterprise-web)共用[数组数元编辑器](packages/array-designer)和 [NestJS 服务端](apps/api)。前后端共用 [路由和数据契约](packages/contracts/src)，只有服务端加载 [Data SDK](packages/database)。原有数据目录仍是仓库根下的 `var/`。
 
 运行 `pnpm test` 构建并验证整个工作区，运行 `pnpm run test:ui` 验证浏览器操作。
 
