@@ -12,9 +12,21 @@ const manager = 'wang/manager',
   admin = 'admin'
 const arrayId = 'arr_arrival'
 const headers = { 'content-type': 'application/json', 'x-demo': 'local' }
+let pgIndex = 0
 async function fixture(t: TestContext) {
   const folder = await mkdtemp(join(tmpdir(), 'bp-nest-http-'))
-  let app = await startServer(folder, 0)
+  const url = process.env.BP_HTTP_PG_URL
+  if (url) assert.match(process.env.BP_TEST_PREFIX ?? '', /^check[a-f0-9]{20}$/)
+  const options = url
+    ? {
+        postgres: {
+          postgresUrl: url,
+          seedDemo: true,
+          tenant: `${process.env.BP_TEST_PREFIX}_http${++pgIndex}`,
+        },
+      }
+    : {}
+  let app = await startServer(folder, 0, options)
   t.after(async () => {
     await app.close()
     await rm(folder, { recursive: true, force: true })
@@ -38,7 +50,7 @@ async function fixture(t: TestContext) {
   }
   const restart = async () => {
     await app.close()
-    app = await startServer(folder, 0)
+    app = await startServer(folder, 0, options)
   }
   return { send, run, restart }
 }

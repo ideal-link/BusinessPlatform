@@ -1,6 +1,6 @@
 # 公务云 Data SDK
 
-`@ideal-link/database` · 0.7.0 · Node.js 24 · ObjectStack
+`@ideal-link/database` · 0.8.0 · Node.js 24 · ObjectStack
 
 服务端用这个 SDK 把数组分配到企业、部门和岗位，记录每次操作，再按权限查询、汇总和追溯。要在网页上配置组织、数组和数元，请打开 [BusinessPlatform 业务平台](../../README.md)。
 
@@ -34,4 +34,4 @@ pnpm run demo:sdk
 - `pnpm run demo:payment` 跟踪一笔 10,000 元申请如何核定并实付 9,600 元。见[四岗办理记录](evidence/payment.md)。
 - `pnpm run explore` 打开本地取数演示，按条件组合数据并回查原始动作。更多场景见[示例与测试索引](docs/examples.md)。
 
-当前每个租户使用独立的 SQLite WASM 文件，由单个进程持有。宿主系统负责登录、租户选择和管理员鉴权。跨企业交换与 DuckDB 分析仍在验证阶段。
+PostgreSQL 使用独立租户 schema，SQLite WASM 使用独立租户文件。每个租户由一个服务实例持有。详见[PostgreSQL 启动与迁移](../../docs/postgres.md)。宿主系统负责登录、租户选择和管理员鉴权。跨企业交换与 DuckDB 分析仍在验证阶段。

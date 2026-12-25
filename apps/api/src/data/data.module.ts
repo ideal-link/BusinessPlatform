@@ -47,7 +47,10 @@ export class DataModule {
       module: DataModule,
       providers: [
         { provide: DATA_DIR, useValue: folder },
-        { provide: DataAdapter, useValue: options.adapter ?? new LocalDataAdapter() },
+        {
+          provide: DataAdapter,
+          useValue: options.adapter ?? new LocalDataAdapter(options.postgres),
+        },
         RequestQueue,
       ],
       exports: [DataAdapter, RequestQueue],

@@ -12,6 +12,7 @@ import {
   type ResourceData,
   type AdminRequest,
   type PostData,
+  type PostgresOptions,
   type PostRequest,
 } from './ports.ts'
 
@@ -25,7 +26,13 @@ async function load(file: string): Promise<Org | undefined> {
 
 // Single owner of the ObjectStack SDK handle, local files and demo data.
 export class LocalDataAdapter extends DataAdapter {
-  readonly tenantId = 'demo'
+  readonly tenantId: string
+  constructor(private readonly postgres?: PostgresOptions) {
+    super()
+    this.tenantId = postgres?.tenant ?? 'demo'
+    assert(/^[a-z][a-z0-9_-]{0,39}$/.test(this.tenantId), 'INVALID_TENANT')
+    if (postgres) assert(postgres.postgresUrl, 'POSTGRES_URL_REQUIRED')
+  }
   private handle?: Database
   private current!: Org
 
@@ -105,9 +112,9 @@ export class LocalDataAdapter extends DataAdapter {
     await mkdir(folder, { recursive: true })
     const file = join(folder, 'organization.json'),
       pending = join(folder, 'pending.json')
-    const staged = await load(pending),
-      saved = await load(file)
-    const existing = await stat(join(folder, 'demo.sqlite')).then(
+    const staged = this.postgres ? undefined : await load(pending),
+      saved = this.postgres ? undefined : await load(file)
+    const existing = await stat(join(folder, this.tenantId + '.sqlite')).then(
       (s) => s.size > 0,
       (e) => {
         if (e.code !== 'ENOENT') throw e
@@ -116,14 +123,19 @@ export class LocalDataAdapter extends DataAdapter {
     )
     // Recover a 0.4 sidecar once, then resume from SDK-managed revisions.
     this.handle = await openDatabase({
-      directory: folder,
+      ...(this.postgres
+        ? { postgresUrl: this.postgres.postgresUrl, requireExisting: existing }
+        : { directory: folder }),
       tenant: this.tenantId,
       organization: staged ?? saved ?? initial(),
       resume: !staged,
     })
     try {
       await this.refresh()
-      if (!saved && !existing && !staged) {
+      if (
+        this.handle.storage.initialized &&
+        (this.postgres ? this.postgres.seedDemo === true : !saved && !existing && !staged)
+      ) {
         for (const [i, row] of seeds.entries()) {
           const [userId, postId] = row.actor.split('/')
           await this.db.forActor({ userId, postId }).recordFact({

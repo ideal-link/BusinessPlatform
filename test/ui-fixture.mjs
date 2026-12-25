@@ -9,8 +9,16 @@ import assert from 'node:assert/strict'
 
 export async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'gwy-ui-'))
+  // Never point a test at the normal runtime's DATABASE_URL.
+  const env = { ...process.env, PORT: '0', DATA_DIR: dir }
+  delete env.DATABASE_URL
+  if (process.env.BP_UI_PG_URL) {
+    assert.match(process.env.BP_TENANT ?? '', /^check[a-f0-9]{20}_(browser|payments)$/)
+    env.DATABASE_URL = process.env.BP_UI_PG_URL
+    env.BP_SEED_DEMO = '1'
+  }
   const proc = spawn(process.execPath, ['apps/api/build/src/server.js'], {
-    env: { ...process.env, PORT: '0', DATA_DIR: dir },
+    env,
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   const stopped = once(proc, 'exit')

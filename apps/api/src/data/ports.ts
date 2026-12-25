@@ -60,7 +60,13 @@ export abstract class DataAdapter {
   abstract admin(request: AdminRequest): Promise<AdminData>
   abstract post(request: PostRequest): Promise<PostData>
 }
+export interface PostgresOptions {
+  postgresUrl: string
+  tenant?: string
+  seedDemo?: boolean
+}
 export interface PlatformOptions {
+  postgres?: PostgresOptions
   adapter?: DataAdapter
   subscribers?: Readonly<Record<string, EventHandler>>
 }

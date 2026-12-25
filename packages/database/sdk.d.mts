@@ -360,6 +360,7 @@ export interface EventSource {
   ): Promise<{ count: number; position: number; hasMore: boolean }>;
 }
 export interface Database {
+  readonly storage: Readonly<{ engine: 'sqlite' | 'postgres'; initialized: boolean }>;
   readonly resources: {
     catalog(scope: ResourceScope): Promise<ResourceCatalog>;
     execute(
@@ -401,9 +402,13 @@ export interface Database {
   publishOrganization(next: Organization, context?: RequestContext): Promise<number>;
   close(): Promise<void>;
 }
-export function openDatabase(options: {
-  directory: string;
-  tenant: string;
-  organization: Organization;
-  resume?: boolean;
-}): Promise<Database>;
+export function openDatabase(
+  options: (
+    | { directory: string; postgresUrl?: never }
+    | { postgresUrl: string; directory?: never; requireExisting?: boolean }
+  ) & {
+    tenant: string;
+    organization: Organization;
+    resume?: boolean;
+  },
+): Promise<Database>;

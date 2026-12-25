@@ -240,7 +240,7 @@ function App() {
             Data SDK
           </span>
           <span className="status">
-            <i /> 已连接 · v0.7.0
+            <i /> 已连接 · v0.8.0
           </span>
         </button>
       </aside>

@@ -5,16 +5,30 @@ import { schemas } from './data/operations/base-arrays.mjs';
 import assert from 'node:assert/strict';
 import { openDataLayer } from './data/service.mjs';
 
-export async function openDatabase({ directory, tenant, organization, resume = false }) {
+export async function openDatabase({
+  directory,
+  postgresUrl,
+  requireExisting = false,
+  tenant,
+  organization,
+  resume = false,
+}) {
   assert.ok(organization, 'ORGANIZATION_REQUIRED');
+  assert.ok((directory === undefined) !== (postgresUrl === undefined), 'INVALID_STORAGE');
   const company = organization.company?.id;
   const layer = await openDataLayer({
     directory,
+    postgresUrl,
+    requireExisting,
     tenant,
     resume,
     organization: structuredClone(organization),
   });
   return Object.freeze({
+    storage: Object.freeze({
+      engine: postgresUrl === undefined ? 'sqlite' : 'postgres',
+      initialized: layer.initialized(),
+    }),
     resources: Object.freeze({
       catalog: layer.resourceCatalog,
       execute: async (scope, command, request) => {

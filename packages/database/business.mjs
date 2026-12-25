@@ -1,4 +1,5 @@
 // Hand-authored ObjectStack metadata and business commands. No AI provider or CLI.
+import { postgresDriver } from './data/postgres.mjs';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { STAFF, DOC, LINE, EVENT, core, compileObjects } from './data/catalog.mjs';
@@ -19,14 +20,26 @@ const orderedLines = (request) => ({
   limit: 101,
 });
 
-export async function openEngine(filename, definitions = models) {
+export async function openEngine(storage, definitions = models) {
   const db = new ObjectQL();
-  const driver = new SqliteWasmDriver({ filename, persist: 'on-write' });
+  const driver =
+    typeof storage === 'object' && storage?.postgresUrl !== undefined
+      ? postgresDriver(storage)
+      : new SqliteWasmDriver({ filename: storage, persist: 'on-write' });
   db.registerDriver(driver, true);
   for (const model of definitions) db.registerObject(model);
-  await db.init();
-  await db.syncSchemas();
-  return db;
+  try {
+    await db.init();
+    await db.syncSchemas();
+    return db;
+  } catch (e) {
+    await db.destroy().catch(() => {});
+    await driver
+      .getKnex()
+      ?.destroy()
+      .catch(() => {});
+    throw e;
+  }
 }
 
 export async function openBusiness(filename) {

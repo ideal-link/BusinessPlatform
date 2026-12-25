@@ -37,6 +37,8 @@ const keep = (definition, row) =>
 const openFiles = new Set();
 export async function openDataLayer({
   directory,
+  postgresUrl,
+  requireExisting = false,
   tenant,
   extra = {},
   clock = () => new Date(),
@@ -46,13 +48,17 @@ export async function openDataLayer({
   resume = false,
 }) {
   assert.ok(typeof tenant === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(tenant), 'INVALID_TENANT');
-  await mkdir(directory, { recursive: true });
-  const file = join(await realpath(directory), tenant + '.sqlite');
-  assert.ok(!openFiles.has(file), 'ALREADY_OPEN');
-  openFiles.add(file);
+  // SQLite needs an in-process file guard. PostgreSQL takes its lock on the server.
+  let file;
+  if (postgresUrl === undefined) {
+    await mkdir(directory, { recursive: true });
+    file = join(await realpath(directory), tenant + '.sqlite');
+    assert.ok(!openFiles.has(file), 'ALREADY_OPEN');
+    openFiles.add(file);
+  }
   try {
     const service = await start(
-      file,
+      file ?? { postgresUrl, tenant },
       tenant,
       extra,
       clock,
@@ -60,6 +66,7 @@ export async function openDataLayer({
       registry,
       partners,
       resume,
+      requireExisting,
     );
     let closing;
     // Invalidate the old handle as soon as close starts, including synchronous
@@ -79,22 +86,33 @@ export async function openDataLayer({
   }
 }
 
-async function start(file, tenant, extra, clock, policy, registry, partners, resume) {
+async function start(
+  storage,
+  tenant,
+  extra,
+  clock,
+  policy,
+  registry,
+  partners,
+  resume,
+  requireExisting,
+) {
   const models = catalog(extra);
   const forms = publishForms(models, bindings(extra));
 
-  const db = await openEngine(file, [...compileObjects(models), ...referenceModels]);
+  const db = await openEngine(storage, [...compileObjects(models), ...referenceModels]);
   const ot = attachOvertime(db, clock, tenant);
   const context = { tenantId: tenant };
   const options = { context };
-  // One writer per file. Do not open a second WASM instance on the same file.
+  // One writer per tenant. PostgreSQL additionally enforces this across processes.
   let queue = Promise.resolve();
   function serialize(fn) {
     const task = queue.then(fn);
     queue = task.catch(() => {});
     return task;
   }
-  let org;
+  let org,
+    initialized = false;
   function session(actor) {
     assert.ok(org, 'ORGANIZATION_REQUIRED');
     return org.resolve(actor);
@@ -144,6 +162,10 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
     const previous = await one(POLICY, {}, tx, {
       orderBy: [{ field: 'version_no', order: 'desc' }],
     });
+    if (boot) {
+      assert.ok(!requireExisting || previous, 'POSTGRES_MIGRATION_REQUIRED');
+      initialized = !previous;
+    }
     const previousBody = previous && JSON.parse(previous.body);
     const last = org?.policy ?? (previous ? await baseStore.expand(previous.body, tx) : undefined);
     if (boot && resume && previous) {
@@ -635,6 +657,7 @@ async function start(file, tenant, extra, clock, policy, registry, partners, res
             : {}),
         }
       : {}),
+    initialized: () => initialized,
     describe: (actor, key) => structuredClone(authorize(actor, key).form),
     execute: queued(execute),
     list: queued((actor, key, page) => listPage(authorize(actor, key), page)),

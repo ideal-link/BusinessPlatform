@@ -1,5 +1,6 @@
 // Read-only, bounded query plans. Only this module builds SQL, on the existing
-// SQLite connection and service queue. No SQL fragments come from report authors.
+// ObjectStack connection and service queue. No SQL fragments come from report authors.
+import { isPostgres, rowsFor } from './sql.mjs';
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { instant } from '../organization.mjs';
@@ -31,6 +32,19 @@ const action = {
   $month: "strftime('%Y-%m', r.happened_at, '+8 hours')",
 };
 const current = { ...owner, $event: 'r.last_event', $lastAt: 'r.last_at' };
+const pgOwner = {
+  ...owner,
+  $definitionVersion: "(r.owner_address::jsonb #>> '{array,version}')::bigint",
+  $ownerDuty: "(r.owner_address::jsonb #>> '{duty,id}')",
+};
+const pgAction = {
+  ...action,
+  ...pgOwner,
+  $operatorDuty: "(r.operator_info::jsonb #>> '{duty,id}')",
+  $day: "to_char((r.happened_at::timestamptz AT TIME ZONE 'UTC') + interval '8 hours','YYYY-MM-DD')",
+  $month: "to_char((r.happened_at::timestamptz AT TIME ZONE 'UTC') + interval '8 hours','YYYY-MM')",
+};
+const pgCurrent = { ...current, ...pgOwner };
 const shape = ['arrayId', 'arrayIds', 'grain', 'where'];
 function pagination({ limit = 30, offset = 0 }) {
   assert.ok(
@@ -44,7 +58,7 @@ function pagination({ limit = 30, offset = 0 }) {
   );
   return { limit, offset };
 }
-function source(access, plan, tenant) {
+function source(access, plan, tenant, pg) {
   const { arrays } = access;
   const ids = plan.arrayIds === undefined ? [plan.arrayId] : plan.arrayIds;
   assert.ok(
@@ -65,7 +79,9 @@ function source(access, plan, tenant) {
     assert.equal(plan.grain, 'current', 'INVALID_GRAIN');
     spec = { key: ids[0] };
     independent = false;
-    table = 'json_each(?)';
+    table = pg
+      ? '(SELECT value,ordinality-1 AS key FROM jsonb_array_elements(?::jsonb) WITH ORDINALITY)'
+      : 'json_each(?)';
     params = [JSON.stringify(base.rows)];
     filters = ['1=1'];
     const roles = {
@@ -79,7 +95,10 @@ function source(access, plan, tenant) {
       assert.ok(typeof key === 'string', 'INVALID_FIELD');
       const k = roles[base.key]?.[key] ?? key;
       assert.ok(code(k) && Object.hasOwn(base.fields, k), 'UNIT_READ_FORBIDDEN');
-      return { ...base.fields[k], sql: "json_extract(r.value, '$." + k + "')" };
+      return {
+        ...base.fields[k],
+        sql: pg ? `(r.value->>'${k}')` : "json_extract(r.value, '$." + k + "')",
+      };
     };
   } else {
     const grants = ids.map((id) => arrays.get(id));
@@ -94,7 +113,7 @@ function source(access, plan, tenant) {
     );
 
     assert.ok(events || (plan.grain === 'current' && !independent), 'INVALID_GRAIN');
-    const dimensions = events ? action : current;
+    const dimensions = pg ? (events ? pgAction : pgCurrent) : events ? action : current;
     table = events ? ACTION : spec.object;
     field = function (key) {
       assert.equal(typeof key, 'string', 'INVALID_FIELD');
@@ -103,13 +122,17 @@ function source(access, plan, tenant) {
       assert.ok(code(key) && grants.every((g) => g.read.includes(key)), 'UNIT_READ_FORBIDDEN');
       // Unit keys are published codes only. The unique event+unit index yields at most
       // one row. Never multiply an operation by its number of changed units.
+      const delta = pg
+        ? "(d.delta::jsonb->>'after')" +
+          (['integer', 'minutes'].includes(spec.fields[key].type) ? '::bigint' : '')
+        : "json_extract(d.delta, '$.after')";
       const sql = events
-        ? `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
+        ? `(SELECT ${delta} FROM ${CHANGE} d
       WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
       AND d.event_key=r.name AND d.unit_key='${key}')`
         : Object.hasOwn(payment.fields, key)
           ? `r."${key}"`
-          : `(SELECT json_extract(d.delta, '$.after') FROM ${CHANGE} d
+          : `(SELECT ${delta} FROM ${CHANGE} d
           WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
           AND d.matter_no=r.matter_no AND d.unit_key='${key}' ORDER BY d.sequence_no DESC LIMIT 1)`;
       return { ...spec.fields[key], sql };
@@ -166,7 +189,7 @@ function measure(src, item) {
   assert.ok(!src.events || src.independent || item.op !== 'sum', 'USE_CURRENT_FOR_SUM');
   const unit = f.type === 'minutes' ? '分钟' : f.unit;
   assert.ok(unit, 'UNIT_REQUIRED');
-  return { sql: `${item.op}(CAST(${f.sql} AS INTEGER))`, unit };
+  return { sql: `${item.op}(CAST(${f.sql} AS BIGINT))`, unit };
 }
 
 function calculations(units, formulas, variables) {
@@ -222,13 +245,11 @@ function calculations(units, formulas, variables) {
 }
 
 export function createQueries({ db, tenant, session, queued }) {
+  const pg = isPostgres(db);
   async function run(plan, sql, params) {
     const { limit, offset } = pagination(plan);
     // Driver SQL has no automatic tenant filter. Every source() binds both IDs.
-    const rows = await db
-      .getDriverForObject(ACTION)
-      .getKnex()
-      .raw(sql + ' LIMIT ? OFFSET ?', [...params, limit + 1, offset]);
+    const rows = await rowsFor(db, sql + ' LIMIT ? OFFSET ?', [...params, limit + 1, offset]);
     return { rows: rows.slice(0, limit), next: rows.length > limit ? offset + limit : null };
   }
   async function queryRows(actor, plan) {
@@ -239,7 +260,7 @@ export function createQueries({ db, tenant, session, queued }) {
         plan.select.length <= 48,
       'INVALID_SELECTION',
     );
-    const src = source(session(actor), plan, tenant);
+    const src = source(session(actor), plan, tenant, pg);
     const select = [...new Set(['$event', ...plan.select])];
     // A base row ordinal is a display key only. Do not join it to a real event.
     const fields = select.map(
@@ -275,7 +296,7 @@ export function createQueries({ db, tenant, session, queued }) {
         only(s, [...shape, 'measures']) && plain(s.measures) && Object.keys(s.measures).length,
         'INVALID_SOURCE',
       );
-      const src = source(access, s, tenant);
+      const src = source(access, s, tenant, pg);
       const measures = new Map();
       for (const [key, item] of Object.entries(s.measures)) {
         assert.ok(
@@ -303,7 +324,8 @@ export function createQueries({ db, tenant, session, queued }) {
     const group = dims.length ? ' GROUP BY ' + dims.join(', ') : '';
     const parts = inputs.map((src) => {
       const cols = src.dimensions.map((expr, i) => expr + ' AS ' + dims[i]);
-      for (const key of names) cols.push((src.measures.get(key) ?? 'NULL') + ' AS "' + key + '"');
+      for (const key of names)
+        cols.push((src.measures.get(key) ?? (pg ? 'NULL::numeric' : 'NULL')) + ' AS "' + key + '"');
       const positions = dims.map((_, i) => i + 1);
       return (
         `SELECT ${cols.join(', ')} ${src.from}` +
@@ -315,7 +337,7 @@ export function createQueries({ db, tenant, session, queued }) {
     const cols = [...dims, ...names.map((key) => `MAX("${key}") AS "${key}"`)];
     const sql =
       `SELECT ${cols.join(', ')} FROM (${parts.join(' UNION ALL ')})${group}` +
-      (dims.length ? ' ORDER BY ' + dims.join(', ') : '');
+      (dims.length ? ' ORDER BY ' + dims.map((d) => (pg ? d + ' NULLS FIRST' : d)).join(', ') : '');
     const page = await run(
       plan,
       sql,

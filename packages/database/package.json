@@ -1,7 +1,7 @@
 {
   "name": "@ideal-link/database",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -28,9 +28,11 @@
   },
   "dependencies": {
     "@duckdb/node-api": "2.0.1-r.1",
+    "@objectstack/driver-sql": "19.0.0",
     "@objectstack/driver-sqlite-wasm": "19.0.0",
     "@objectstack/objectql": "19.0.0",
-    "@objectstack/spec": "19.0.0"
+    "@objectstack/spec": "19.0.0",
+    "pg": "8.23.1"
   },
   "description": "Server-side organization and business data SDK powered by ObjectStack",
   "exports": {
@@ -43,6 +45,7 @@
   "files": [
     "sdk.mjs",
     "sdk.d.mts",
+    "migrate.mjs",
     "business.mjs",
     "data/",
     "phase2/catalog.mjs",

@@ -22,7 +22,11 @@
     "example:sdk": "turbo run build --filter=@ideal-link/contracts && node apps/api/examples/arrival.ts",
     "demo:sdk": "pnpm --filter @ideal-link/database run demo:sdk",
     "demo:payment": "pnpm --filter @ideal-link/database run demo:payment",
-    "explore": "pnpm --filter @ideal-link/database run explore"
+    "explore": "pnpm --filter @ideal-link/database run explore",
+    "start:postgres": "node apps/api/build/src/server.js --postgres",
+    "migrate:postgres": "node packages/database/migrate.mjs",
+    "test:postgres": "pnpm run build && node packages/database/integration/postgres.mjs",
+    "test:ui:postgres": "pnpm run build && node packages/database/integration/postgres.mjs --ui"
   },
   "devDependencies": {
     "playwright-core": "1.53.2",

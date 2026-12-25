@@ -1,6 +1,6 @@
 # 在业务系统接入公务云数据 SDK
 
-`@ideal-link/database` 0.7.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务和 SQLite WASM。
+`@ideal-link/database` 0.8.0 是运行在 Node.js 24 服务端的私有 ESM 包，提供 TypeScript 声明。仓库同时保留原型、旧表单和分析实验。包的公开入口是 `openDatabase`，内部使用 `openDataLayer`、ObjectStack 19、ObjectQL 事务与 PostgreSQL 或 SQLite WASM 驱动。
 
 ## 先试跑一次
 
@@ -17,14 +17,20 @@ pnpm run demo:payment
 
 ## 在另一个项目安装
 
-在 BusinessPlatform 根目录执行 `pnpm --filter @ideal-link/database pack`，把生成的 `ideal-link-database-0.7.0.tgz` 复制到目标后端目录。以下命令在目标目录执行。
+在 BusinessPlatform 根目录执行 `pnpm --filter @ideal-link/database pack`，把生成的 `ideal-link-database-0.8.0.tgz` 复制到目标后端目录。以下命令在目标目录执行。
 
 ```sh
-npm install ./ideal-link-database-0.7.0.tgz
+npm install ./ideal-link-database-0.8.0.tgz
 node ./node_modules/@ideal-link/database/examples/sdk.mjs
 ```
 
-包没有发布到公共 npm。业务前端只请求自己的 BFF。当前应由一个服务进程持有企业数据文件。多个 BFF 实例需要访问同一企业时，集中在一处数据服务打开文件，其他实例通过内部接口访问。仓库尚未提供独立的 HTTP 服务或分布式写入协调。
+包没有发布到公共 npm。业务前端只请求自己的 BFF。当前应由一个服务进程持有企业数据库句柄。多个 BFF 实例需要访问同一企业时，集中在一处数据服务打开句柄，其他实例通过内部接口访问。仓库尚未提供独立的 HTTP 服务或分布式写入协调。
+
+## 选择数据库
+
+用 `openDatabase({postgresUrl, tenant, organization, resume: true})` 连接 PostgreSQL，或使用原有的 `openDatabase({directory, tenant, organization, resume: true})` 打开 SQLite。两项互斥。SDK 本身不读取环境变量。由宿主解析配置并选择租户。可用 `db.storage.engine` 检查驱动，`db.storage.initialized` 表示本次首次建立组织版本。切换已有数据时可传 `requireExisting: true` 防止意外初始化空租户。
+
+PostgreSQL 使用 ObjectStack SqlDriver 和 pg，每个租户对应 `bp_<tenant>` schema。每租户单一会话持有数据库咨询锁，连接丢失须由宿主重启实例。所有调用方继续使用 `db.forActor`、`db.resources`、`db.organization` 和 `db.events`。受控迁移使用包内 `migrate.mjs`，源库只读，目标表有记录时拒绝合并。
 
 ## 三级数组的继承与授权
 
@@ -144,7 +150,7 @@ const plan = await manager.combine({
 ```
 
 - `baseAccess` 下每种基础数组可设置 `company`、`departments[部门编码]`、`posts[岗位编码]`。读取字段取交集，范围按 `none / self / department / subtree / company` 逐级收窄。未设置岗位授权时只开放当前任职及其组织路径。企业级人员范围包括未任职者。空读权或禁止使用时从目录移除。
-- 基础数组用 `grain: 'current'` 读取当前状态。人员一人一条，任职一段有效人岗关系一条。多来源先各自按同一维度汇总，再合并。没有对应数据时保留空值。基础行的 `$event` 仅是当前视图行号，不可当作组织编码或历史事件使用。当前实现先在内存裁剪可见行，再交给 SQLite 查询，尚未针对大规模通讯录压测。
+- 基础数组用 `grain: 'current'` 读取当前状态。人员一人一条，任职一段有效人岗关系一条。多来源先各自按同一维度汇总，再合并。没有对应数据时保留空值。基础行的 `$event` 仅是当前视图行号，不可当作组织编码或历史事件使用。当前实现先在内存裁剪可见行，再交给所选 SQL 数据库查询，尚未针对大规模通讯录压测。
 - 业务数元可声明 `{type:'text', label:'复核人', max:48, target:'user'}`。目标可选企业、部门、岗位、人员。通过 `client.baseArrays()` 取得有权读取编码和名称的候选项，写入时再次核对当前范围。业务记录保存编码。目标名称按当前权限解析，未授权时不提供名称。已发布引用不能改成另一种目标。
 - `client.recordFact` 和 `client.operate` 都不能修改组织。管理端旧接口 `publishOrganization` 继续用于受信任的整体发布和升级。业务平台将其限制为数组定义、绑定和授权发布，人员及组织变动必须走专用命令。
 

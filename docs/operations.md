@@ -13,7 +13,7 @@ pnpm run demo
 
 重新启动用 `pnpm start`，代码修改后用 `pnpm run demo`。服务只监听 127.0.0.1，默认端口为 3280。工作区使用根目录的 `pnpm-lock.yaml`，Turborepo 按依赖关系编译共享契约、API 和前端。功能测试始终实际运行。
 
-默认数据库仍是根目录下的 `var/demo.sqlite`。相对路径的 `DATA_DIR` 也从仓库根目录解析。每个数据目录只启动一个进程。首次使用空目录时生成 3 个部门、7 个岗位、5 类组织基础数组、4 套业务数组和 6 条虚构记录。想保留原数据再做一次演示，可在构建后指定另一目录。
+[PostgreSQL 运行与迁移](postgres.md)提供联调库搭建、旧账导入和回退步骤。未设置 `DATABASE_URL` 时本机演示库是根目录下的 `var/demo.sqlite`。相对路径的 `DATA_DIR` 也从仓库根目录解析。每个数据目录只启动一个进程。首次使用空目录时生成 3 个部门、7 个岗位、5 类组织基础数组、4 套业务数组和 6 条虚构记录。想保留原数据再做一次演示，可在构建后指定另一目录。
 
 ```sh
 DATA_DIR=./var/second PORT=3281 pnpm start
@@ -22,7 +22,7 @@ DATA_DIR=./var/second PORT=3281 pnpm start
 ## 从独立仓库升级
 
 1. 停止服务并备份数据目录。建议在新目录检出 BusinessPlatform，执行 `pnpm install --frozen-lockfile` 和 `pnpm run build`。旧版根目录的 `node_modules`、`build` 和 `dist` 无需复制。
-2. 从 `3fd89b0` 或首版 Monorepo `f7e9e62` 升级到 SDK 0.7.0 时，自动创建三级配置修订表。原本地数组保留，不会自动转成继承数组。先用 `DATA_DIR` 指向数据副本，核对组织版本、变更事由、原始动作、平台事件和授权范围。再验证交接与重启，最后切换正式使用的目录。
+2. 从 `3fd89b0` 或首版 Monorepo `f7e9e62` 先在 SQLite 模式升级到 SDK 0.8.0 时，自动创建三级配置修订表。原本地数组保留，不会自动转成继承数组。先用 `DATA_DIR` 指向数据副本，核对组织版本、变更事由、原始动作、平台事件和授权范围。再验证交接与重启，最后切换正式使用的目录。
 3. 从 SDK 0.5 升级时自动建立平台事件日志和订阅进度表。原始动作与组织修订仍可回查，新增事件仅覆盖升级后的新提交。回退时恢复整份备份和原应用。
 
 ### 更早使用 SDK 0.4 的版本
@@ -37,6 +37,9 @@ DATA_DIR=./var/second PORT=3281 pnpm start
 | --- | --- |
 | `pnpm run check` | 共享契约、前端和 API 的 TypeScript 检查 |
 | `pnpm run build` | 构建全部应用和契约。只构建服务端用 `pnpm run build:server` |
+| `pnpm run start:postgres` | 从 `DATABASE_URL` 连接 PostgreSQL，缺少配置就退出 |
+| `pnpm run migrate:postgres ./var/demo.sqlite` | 离线迁移标准库到指定租户，逐行核验，见[操作步骤](postgres.md) |
+| `pnpm run test:postgres` / `pnpm run test:ui:postgres` | 在 `PG_TEST_URL` 指定的临时验证环境运行数据库与接口测试、两条浏览器流程 |
 | `pnpm test` | 构建并运行 [数据层](../packages/database/test)、[API](../apps/api/test) 和 [工作区边界测试](../test/workspace.test.mjs) |
 | `pnpm run test:api` | 只测业务平台的服务端、HTTP 和架构边界 |
 | `pnpm run test:database` | 只测 SDK、历史重算与底层数据规则 |

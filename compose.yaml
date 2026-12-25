@@ -1,0 +1,19 @@
+# Local development only. DATABASE_URL is consumed by the NestJS process on the host.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: business_platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting PostgreSQL}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - business_pg17:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform -d business_platform"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+volumes:
+  business_pg17:

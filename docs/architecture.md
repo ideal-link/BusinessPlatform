@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [图文演示](demo.md) · [运行与升级](operations.md) · [SDK 接入说明](../packages/database/docs/sdk.md)
 
-当前采用 NestJS 模块化单体。浏览器和本机脚本共用同一套业务逻辑。正常请求在进程内调用，数据库、消息代理和其他服务都无需单独启动。
+当前采用 NestJS 模块化单体。浏览器和本机脚本共用同一套业务逻辑。模块间在进程内调用。联调时连接 PostgreSQL，快速演示仍可用 SQLite WASM。两条路径都使用 ObjectStack，详见[数据库选择与迁移](postgres.md)。
 
 ```mermaid
 flowchart TD
@@ -18,7 +18,10 @@ flowchart TD
   M --> D["数据适配器"]
   B --> D
   D --> SDK["ObjectStack Data SDK"]
-  SDK --> T["同一事务"]
+  SDK --> PG["PostgreSQL · 租户 schema"]
+  SDK --> SQ["SQLite · 租户文件"]
+  PG --> T["同一事务"]
+  SQ --> T
   T --> F["组织修订与岗位动作"]
   T --> J["平台事件日志"]
   J --> E["进程内订阅与确认"]
@@ -70,7 +73,7 @@ flowchart TD
 
 - 管理员取得 `AdminData`，可以执行组织命令、预览和发布配置。数组配置发布不能改动人员和任职。
 - 岗位取得 `PostData`，只能使用已绑定身份的查询和登记能力。SDK 在操作时复核任职、授权和版本。
-- [请求队列](../apps/api/src/data/data.module.ts)将身份解析、执行和快照刷新放在同一排队操作内。整个进程只有一个本地数据库句柄。
+- [请求队列](../apps/api/src/data/data.module.ts)将身份解析、执行和快照刷新放在同一排队操作内。进程持有一个租户句柄，跨进程启动同租户 PostgreSQL 实例时数据库会话锁会拒绝第二个写入者。
 
 替换存储时实现 `DataAdapter`，通过 `openPlatform(folder, { adapter })` 或 `startServer(folder, port, { adapter })` 注入。[测试中的替代实现](../apps/api/test/architecture.test.ts)可在空目录运行工作台。未来如需独立部署数据服务，可在适配器里转换请求与返回值。跨进程只传身份上下文和业务参数，数据库句柄、调用日志和客户端对象留在各自进程中。
 

@@ -1,5 +1,6 @@
 // Only the server-side administrator handle can issue organization commands.
 // A release stores ordered references to immutable records, including unchanged ones.
+import { rowsFor, isPostgres } from './sql.mjs';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { BASE, ARRAY, CHANGE } from './models.mjs';
@@ -149,39 +150,36 @@ export function organizationStore({ db, one, find, digest, clock, options }) {
       },
     );
     return {
-      rows: rows
-        .slice(0, limit)
-        .map((r) => ({
-          id: r.entity_key,
-          kind: r.base_kind,
-          action: r.kind,
-          version: r.policy_version,
-          at: r.changed_at,
-          operator: JSON.parse(r.operator_info),
-          reason: r.reason,
-          requestId: r.request_key,
-          ...JSON.parse(r.payload),
-        })),
+      rows: rows.slice(0, limit).map((r) => ({
+        id: r.entity_key,
+        kind: r.base_kind,
+        action: r.kind,
+        version: r.policy_version,
+        at: r.changed_at,
+        operator: JSON.parse(r.operator_info),
+        reason: r.reason,
+        requestId: r.request_key,
+        ...JSON.parse(r.payload),
+      })),
       next: rows.length > limit ? offset + limit : null,
     };
   }
   // A previously unassigned person or empty department can also be the
   // target of a fact. Look at historical definitions, including retired fields.
   async function referenced(kind, id) {
-    const rows = await db
-      .getDriverForObject(CHANGE)
-      .getKnex()
-      .raw(
-        `
+    const pg = isPostgres(db);
+    const rows = await rowsFor(
+      db,
+      `
       SELECT 1 FROM ${CHANGE} c
-       WHERE c.organization_id=? AND json_extract(c.delta,'$.after')=?
+       WHERE c.organization_id=? AND ${pg ? "(c.delta::jsonb->>'after')" : "json_extract(c.delta,'$.after')"}=?
        AND EXISTS(
         SELECT 1 FROM ${ARRAY} a
          WHERE a.organization_id=c.organization_id AND a.org_array_id=c.org_array_id
-         AND json_extract(a.definition,'$.fields.'||c.unit_key||'.target')=?
+         AND ${pg ? "(a.definition::jsonb->'fields'->c.unit_key->>'target')" : "json_extract(a.definition,'$.fields.'||c.unit_key||'.target')"}=?
        ) LIMIT 1`,
-        [options.context.tenantId, id, kind],
-      );
+      [options.context.tenantId, id, kind],
+    );
     return rows.length > 0;
   }
   async function prepare(current, operator, command, preview) {

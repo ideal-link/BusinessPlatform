@@ -1,10 +1,14 @@
 # 公务云业务平台
 
-共效社定义标准数组，公务侯按产品配置并授权，企业把数组分配到岗位。员工按岗办理，管理者从原始记录取数。平台使用 React 和 NestJS，通过 [Data SDK 0.7.0](packages/database/README.md) 读写数据。
+共效社定义标准数组，公务侯按产品配置并授权，企业把数组分配到岗位。员工按岗办理，管理者从原始记录取数。平台使用 React 和 NestJS，通过 [Data SDK 0.8.0](packages/database/README.md) 读写数据。
+
+## 选择数据库
+
+团队联调推荐 PostgreSQL。设置 `DATABASE_URL` 后执行 `pnpm run build` 和 `pnpm run start:postgres`。现有 SQLite 用户先看[PostgreSQL 启动与迁移](docs/postgres.md)，完成一次停机导入。数据库切换不改变三个管理入口或岗位 SDK 的使用方式。
 
 ## 本机启动
 
-使用 Node.js 24 和 [pnpm 11.25.0](docs/operations.md#本机启动)。在仓库根目录执行以下命令，前端、API 和 SDK 会一起就绪。无需单独克隆 Database 或启动数据服务。
+使用 Node.js 24 和 [pnpm 11.25.0](docs/operations.md#本机启动)。在仓库根目录执行以下命令，前端、API 和 SDK 会一起就绪。未设置 `DATABASE_URL` 时使用 SQLite WASM，无需单独克隆 Database 或启动数据库。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -46,4 +50,5 @@ pnpm run demo
 | 新建数组、设置岗位授权、演示换人交接 | [图文演示与验收](docs/demo.md) |
 | 开发模块、替换数据适配器、订阅事件 | [架构与接口](docs/architecture.md) |
 | 在代码中直接调用 SDK | [到货示例](apps/api/examples/arrival.ts) · `pnpm run example:sdk` |
+| 连接 PostgreSQL、迁移已有 SQLite 数据 | [迁移与验收](docs/postgres.md) |
 | 更换数据目录、升级旧版、运行测试 | [运行与升级](docs/operations.md) |

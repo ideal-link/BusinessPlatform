@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { only, factValues } from './facts.mjs';
+import { rowsFor, isPostgres } from './sql.mjs';
 import { createQueries } from './query.mjs';
 import { identifier, instant } from '../organization.mjs';
 import { payment } from './payment.mjs';
@@ -169,19 +170,26 @@ export function createOperations({
   // Look up the last effective release per address using the tenant/array/version
   // index. One read for the page even if many policy versions share one release.
   async function releaseBatch(pairs) {
-    const rows = await db
-      .getDriverForObject(ARRAY)
-      .getKnex()
-      .raw(
-        `
+    const rows = await rowsFor(
+      db,
+      isPostgres(db)
+        ? `
+     SELECT (j.value->>0) || '/' || (j.value->>1) AS addr, a.definition, a.address
+     FROM jsonb_array_elements(?::jsonb) j JOIN LATERAL (
+       SELECT definition,address FROM ${ARRAY}
+       WHERE organization_id=? AND org_array_id=(j.value->>0)
+         AND policy_version<=(j.value->>1)::bigint
+       ORDER BY policy_version DESC LIMIT 1
+     ) a ON true`
+        : `
      SELECT json_extract(j.value,'$[0]') || '/' || json_extract(j.value,'$[1]') AS addr,
             a.definition,a.address
      FROM json_each(?) j JOIN ${ARRAY} a ON a.organization_id=? AND a.org_array_id=json_extract(j.value,'$[0]')
        AND a.policy_version=(SELECT MAX(b.policy_version) FROM ${ARRAY} b
          WHERE b.organization_id=a.organization_id AND b.org_array_id=a.org_array_id
            AND b.policy_version<=json_extract(j.value,'$[1]'))`,
-        [JSON.stringify(pairs), tenant],
-      );
+      [JSON.stringify(pairs), tenant],
+    );
     assert.equal(rows.length, pairs.length, 'MISSING_DEFINITION');
     return new Map(rows.map((row) => [row.addr, row]));
   }
@@ -549,32 +557,23 @@ export function createOperations({
         ['currency', ...fields].every((k) => grant.read.includes(k)),
       'TOTALS_FORBIDDEN',
     );
-    const result = {
-      currency: 'CNY',
-      count: 0,
-      requested_cents: 0,
-      approved_cents: 0,
-      paid_cents: 0,
-    };
-    let after;
-    do {
-      const rows = await find(
-        grant.model.spec.object,
-        { org_array_id: arrayId, ...(after ? { matter_no: { $gt: after } } : {}) },
-        options,
-        { fields: ['matter_no', 'currency', ...fields], limit: 100, orderBy: order(['matter_no']) },
-      );
-      for (const row of rows) {
-        assert.equal(row.currency, result.currency, 'CURRENCY_MISMATCH');
-        result.count++;
-        for (const key of fields) {
-          result[key] += row[key] ?? 0;
-          assert.ok(Number.isSafeInteger(result[key]), 'TOTAL_OVERFLOW');
-        }
-      }
-      after = rows.length === 100 ? rows.at(-1).matter_no : null;
-    } while (after);
-    return result;
+    const [summary] = await rowsFor(
+      db,
+      `SELECT COUNT(*) AS count,
+        COUNT(CASE WHEN currency='CNY' THEN 1 END) AS cny_count,
+        COALESCE(SUM(requested_cents),0) AS requested_cents,
+        COALESCE(SUM(approved_cents),0) AS approved_cents,
+        COALESCE(SUM(paid_cents),0) AS paid_cents
+       FROM gwy_payment WHERE organization_id=? AND org_array_id=?`,
+      [tenant, arrayId],
+    );
+    const { cny_count, ...result } = summary;
+    assert.equal(result.count, cny_count, 'CURRENCY_MISMATCH');
+    assert.ok(
+      fields.every((key) => Number.isSafeInteger(result[key])),
+      'TOTAL_OVERFLOW',
+    );
+    return { currency: 'CNY', ...result };
   }
 
   return {
