@@ -8,14 +8,17 @@
 
 使用 Node.js 24 和项目锁文件。示例使用临时企业库和模拟的北京时间，结束后自动清理。
 
+从 BusinessPlatform 工作区根目录开始。
+
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm run demo:payment
-npm run test:p0
-npm test
+pnpm install --frozen-lockfile
+cd packages/database
+pnpm run demo:payment
+pnpm run test:p0
+pnpm test
 ```
 
-`npm run test:p0` 执行集成测试，并将重新计算的结果逐字对照验收记录。只在确认业务口径变更后，才用 `npm run demo:payment -- --write` 更新记录。
+`pnpm run test:p0` 执行集成测试，并将重新计算的结果逐字对照验收记录。只在确认业务口径变更后，才用 `pnpm run demo:payment -- --write` 更新记录。
 
 | 会议要求 | 实现与验收 |
 | --- | --- |

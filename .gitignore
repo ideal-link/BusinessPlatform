@@ -7,4 +7,5 @@ var/
 .env*
 *.tgz
 test-results/
-!vendor/ideal-link-database-0.6.0.tgz
+.turbo/
+*.tsbuildinfo

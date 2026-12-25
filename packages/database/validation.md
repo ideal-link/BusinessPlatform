@@ -6,17 +6,20 @@
 
 ## 复现
 
-在 Linux x64、Node.js 24.24.0、npm 11.21.3 验证。安装需要 npm 网络或已填充的缓存。基准会生成大表，建议预留数 GB 内存和临时磁盘空间。
+历史样本在 Linux x64、Node.js 24.24.0、npm 11.21.3 验证。安装需要 npm 网络或已填充的缓存。基准会生成大表，建议预留数 GB 内存和临时磁盘空间。
+
+从 BusinessPlatform 工作区根目录开始。
 
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm run test:base
-npm run test:history
-npm run bench
+pnpm install --frozen-lockfile
+cd packages/database
+pnpm run test:base
+pnpm run test:history
+pnpm run bench
 ```
 
-- 上述两条功能测试命令依次输出 `RESULT 12 passed` 和 `PHASE2 15 passed`。可用 `npm run test:base`、`npm run test:history` 分别运行。
-- `npm run bench:lists` 和 `npm run bench:olap` 分别测业务查询和分析查询。每轮校验返回值，耗时随机器和负载变化。
+- 上述两条功能测试命令依次输出 `RESULT 12 passed` 和 `PHASE2 15 passed`。可用 `pnpm run test:base`、`pnpm run test:history` 分别运行。
+- `pnpm run bench:lists` 和 `pnpm run bench:olap` 分别测业务查询和分析查询。每轮校验返回值，耗时随机器和负载变化。
 - 第一阶段输出目录见控制台 `OUTPUT`。第二阶段和基准结果保存在 `results/`。已保留本次运行的[事件](sample/events.json)、[基础测试](sample/results.json)、[第二阶段测试](evidence/phase2.json)、[实际 SQL 和执行计划](evidence/lists.json)与[分析查询样本](evidence/olap.json)。
 
 ## 业务建模与录入

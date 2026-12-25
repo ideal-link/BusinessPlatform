@@ -4,31 +4,24 @@
 
 ## 先试跑一次
 
-在 Database 仓库根目录执行以下命令。
+在 BusinessPlatform 根目录执行以下命令。工作区内由 API 通过 `workspace:*` 引用本包。
 
 ```bash
-npm ci --ignore-scripts
-npm run demo:sdk
-npm run test:sdk
-npm run demo:payment
+pnpm install --frozen-lockfile
+pnpm run demo:sdk
+pnpm --filter @ideal-link/database run test:sdk
+pnpm run demo:payment
 ```
 
 [独立示例](../examples/sdk.mjs) 只从包名导入 SDK，临时数据在示例结束后删除。甲项目材料员在 V1 清点 12 件。管理员发布 V2，把“清点数量”改名为“实收数量”，新增必填的“批次”。再录 8 件和批次 B02。经理看到旧批次为 null，跨版本合计 20 件。
 
 ## 在另一个项目安装
 
-将 Database 和业务后端放在同一上级目录。以下命令在业务后端目录执行。
+在 BusinessPlatform 根目录执行 `pnpm --filter @ideal-link/database pack`，把生成的 `ideal-link-database-0.6.0.tgz` 复制到目标后端目录。以下命令在目标目录执行。
 
-```bash
-npm pack ../Database
+```sh
 npm install ./ideal-link-database-0.6.0.tgz
 node ./node_modules/@ideal-link/database/examples/sdk.mjs
-```
-
-有私有仓库读取权限的团队也可用 Git 依赖。在命令中把 COMMIT 换成经过验证的完整提交号，并提交业务项目的锁文件。
-
-```bash
-npm install 'git+ssh://git@github.com/ideal-link/Database.git#COMMIT'
 ```
 
 包没有发布到公共 npm。业务前端只请求自己的 BFF。当前应由一个服务进程持有企业数据文件。多个 BFF 实例需要访问同一企业时，集中在一处数据服务打开文件，其他实例通过内部接口访问。仓库尚未提供独立的 HTTP 服务或分布式写入协调。

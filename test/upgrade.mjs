@@ -6,14 +6,14 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { openPlatform } from '../build/src/platform.js'
+import { openPlatform } from '../apps/api/build/src/platform.js'
 
-test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', async (t) => {
-  assert.ok(process.argv[2], '请提供已安装依赖并完成构建的旧版业务平台目录')
-  const compiled = resolve(process.argv[2], 'build/src/platform.js')
+test('迁入工作区后保留原始动作、组织版本和已有事件，交接后可独立重启', async (t) => {
+  const priorDir = process.argv.slice(2).find((arg) => arg !== '--')
+  assert.ok(priorDir, '请提供已安装依赖并完成构建的旧版业务平台目录')
+  const compiled = resolve(priorDir, 'build/src/platform.js')
   const previous = await import(
-    pathToFileURL(existsSync(compiled) ? compiled : resolve(process.argv[2], 'src/platform.ts'))
-      .href
+    pathToFileURL(existsSync(compiled) ? compiled : resolve(priorDir, 'src/platform.ts')).href
   )
   const dir = await mkdtemp(join(tmpdir(), 'gwy-upgrade-'))
   let app = await previous.openPlatform(dir)
@@ -51,11 +51,20 @@ test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', 
   } else {
     await admin('publish', cfg)
   }
+  // Only the last pre-workspace release exposes the platform journal.
+  // Earlier servers can reject an unknown admin operation as a role error.
+  const routes = resolve(priorDir, 'build/src/routes.js')
+  const hasJournal = existsSync(routes) && (await import(pathToFileURL(routes).href)).routes.events
+  const before = hasJournal ? (await admin('events')).rows : []
+  if (hasJournal) {
+    assert.ok(before.some((event) => event.commandId === 'pre_upgrade'))
+    assert.ok(before.some((event) => event.commandId === 'old_rename'))
+  }
   await app.close()
   assert.equal((await readdir(dir)).includes('organization.json'), !definitions)
   app = await openPlatform(dir)
   assert.deepEqual((await admin('state')).config, cfg)
-  assert.deepEqual((await admin('events')).rows, [])
+  assert.deepEqual((await admin('events')).rows, before)
   if (definitions) {
     const { rows } = await admin('orgHistory', { kind: 'department', id: cfg.departments[0].id })
     assert.equal(rows[0].reason, '原系统部门更名')
@@ -82,9 +91,10 @@ test('迁入 NestJS 后组织与业务记录可追溯，服务可独立重启', 
   const total = await run('lu/buyer', 'report', { arrayId, measure: 'quantity' })
   assert.equal(total.totals.rows[0].total, 27)
   const journal = await admin('events')
-  assert.equal(journal.rows.length, 1)
-  assert.equal(journal.rows[0].commandId, 'move_1')
-  assert.equal(journal.rows[0].type, 'organization.appointment.changed')
+  assert.equal(journal.rows.length, before.length + 1)
+  assert.deepEqual(journal.rows.slice(0, before.length), before)
+  assert.equal(journal.rows.at(-1).commandId, 'move_1')
+  assert.equal(journal.rows.at(-1).type, 'organization.appointment.changed')
   assert.equal((await admin('state')).config.departments[0].name, '项目一部')
   const { rows } = await admin('orgHistory', { kind: 'appointment' })
   assert.equal(rows.filter((r) => r.requestId === 'move_1' && r.action !== 'import').length, 2)

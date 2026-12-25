@@ -8,15 +8,15 @@
 
 ## 先跑一遍
 
-使用 Node.js 24。在已经执行过 `npm ci --ignore-scripts --no-audit --no-fund` 的仓库根目录运行。
+在 BusinessPlatform 根目录执行 `pnpm install --frozen-lockfile`，再进入 `packages/database` 运行。
 
 ```bash
-npm run demo:org
-npm run test:org
-npm test
+pnpm run demo:org
+pnpm run test:org
+pnpm test
 ```
 
-示例在临时目录创建三个独立企业库、一个集团审批库和两对临时签名密钥，退出后清理。原有加班事件和 DuckDB 消费逻辑仍由 `npm run demo` 验证。
+示例在临时目录创建三个独立企业库、一个集团审批库和两对临时签名密钥，退出后清理。原有加班事件和 DuckDB 消费逻辑仍由 `pnpm run demo` 验证。
 
 | 场景 | 检查结果 |
 | --- | --- |

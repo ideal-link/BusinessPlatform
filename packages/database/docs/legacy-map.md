@@ -1,5 +1,7 @@
 # 从数组、数元和表单工厂迁移
 
+文中命令在 `packages/database` 目录执行，依赖在工作区根目录统一安装。
+
 [首页](../README.md) · [数据层设计](architecture.md) · [开发步骤](development.md)
 
 本文按公务云岗位表单 V3 的既有设计分析整理。旧列描述当时看到的设计路径，未连接线上业务库。新列区分已实现的行为和后续工作。文中的数组编码、标签编码、单位和角色均为演示约定，不能当作客户数据字典。
@@ -80,7 +82,7 @@
 
 ## 迁移预检与切换
 
-`npm run legacy:check` 运行[只读预检](../data/legacy.mjs)。[输入样例](../examples/legacy.json)是将旧单据链和表单保存模式整理到一起的中间格式。`incoming_demo`、`doc_no`、`file_name`、`approval_note` 为演示编码。预检不会读取真实系统、写数据库或发送事件。
+`pnpm run legacy:check` 运行[只读预检](../data/legacy.mjs)。[输入样例](../examples/legacy.json)是将旧单据链和表单保存模式整理到一起的中间格式。`incoming_demo`、`doc_no`、`file_name`、`approval_note` 为演示编码。预检不会读取真实系统、写数据库或发送事件。
 
 1. **提取定义。** 按来源实例、租户、数组及其版本、标签及其版本建立字典，核实岗位范围、主副关系、单位和有效状态。只给受信任的映射配置指定目标字段。
 2. **还原记录。** 用 `(tenant, source, array, original_data_id)` 分组，`_id` 标识物理版本。用 `sys_linked_prev_data` 或 `preDataId` 顺链，存在 `sys_linked_next_data` 时核对反向指针。旧布尔开关或缺省模式先由适配器根据具体版本解析，预检不会套用隐式默认值。

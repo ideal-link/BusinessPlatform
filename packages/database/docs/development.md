@@ -1,8 +1,10 @@
 # 后续开发指南
 
+文中命令在 `packages/database` 目录执行，依赖在工作区根目录统一安装。
+
 [首页](../README.md) · [新旧对照](legacy-map.md) · [数据层设计](architecture.md)
 
-先跑 `npm run demo` 看业务过程，再打开 [examples/run.mjs](../examples/run.mjs) 对照。页面层只需要关心发布定义、列表、详情和命令。数据服务使用 Node.js 模块接口。本地试用页只供虚构样本演示。
+先跑 `pnpm run demo` 看业务过程，再打开 [examples/run.mjs](../examples/run.mjs) 对照。页面层只需要关心发布定义、列表、详情和命令。数据服务使用 Node.js 模块接口。本地试用页只供虚构样本演示。
 
 ## 新增业务数组
 
@@ -124,4 +126,4 @@ try {
 - [ ] 相同请求重试不重复写，两个不同请求争用同一版本最多一个生效。主子数据、回执和事件共同回滚。
 - [ ] 不同明细按稳定行号匹配。补录、更正、撤销、乱序和重复投递后可以对账，能回看原版。
 - [ ] 核心列表有真实执行计划。性能报告写清数据量、筛选和排序、缓存、并发、采集与计算边界。
-- [ ] 运行 `npm test`、`npm run demo`、`npm run legacy:check`。涉及分析 SQL 或列表路径时再运行 `npm run bench`。不要提交实际业务数据或本地生成的数据库。
+- [ ] 运行 `pnpm test`、`pnpm run demo`、`pnpm run legacy:check`。涉及分析 SQL 或列表路径时再运行 `pnpm run bench`。不要提交实际业务数据或本地生成的数据库。

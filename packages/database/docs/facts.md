@@ -8,9 +8,12 @@
 
 使用 Node.js 24，执行下列命令，打开终端显示的本地地址。样本沿用首轮款项演示的虚构日期和人员。
 
+从 BusinessPlatform 工作区根目录开始。
+
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm run explore
+pnpm install --frozen-lockfile
+cd packages/database
+pnpm run explore
 ```
 
 1. 看甲项目部，清点 12 和 8 件，见证一次。投入 60 和 30 分钟。分别合计得 20 件与 90 分钟，直接相除得 4.5 分钟/件。乙项目部有 5 件，未记录投入和付款。空白表示缺少依据。
@@ -133,12 +136,12 @@ const result = await app.combine(director, {
 ## 复现及后续边界
 
 ```bash
-npm run demo:facts
-npm run demo:facts -- --plan examples/questions.json
-npm run test:p0
-npm test
+pnpm run demo:facts
+pnpm run demo:facts --plan examples/questions.json
+pnpm run test:p0
+pnpm test
 ```
 
-- [查询方案](../examples/questions.json) 可复制修改后由 `--plan` 读取。试用页展示本次生成的方案。复算验收记录用 `npm run test:p0`，同时检查原有一笔款项和本次独立记录。
+- [查询方案](../examples/questions.json) 可复制修改后由 `--plan` 读取。试用页展示本次生成的方案。复算验收记录用 `pnpm run test:p0`，同时检查原有一笔款项和本次独立记录。
 - 本轮在单租户 SQLite WASM 上使用 ObjectQL 事务和同连接只读查询。动作按事件和数元索引取值，复杂汇总仍可能扫描大量授权记录。未验证生产规模延迟。高频组合可在验证口径后单独构建分析表，保留归属、权限和事件标识。
 - 后续再做超管数组编辑、企业授权界面、方案保存、独立动作冲正、组织跨版本统计和跨企业取数许可。旧表单及跨企业签收演示保留原接口，未将它们自动纳入组合查询。没有引入 AI 生成数据或决定权限。

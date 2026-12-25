@@ -1,0 +1,136 @@
+import { openDatabase } from '@ideal-link/database'
+import type { Database } from '@ideal-link/database'
+import { mkdir, readFile, rename, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+import { initial, seeds } from '../seed.ts'
+import { actors } from '@ideal-link/contracts/model'
+import type { Org } from '@ideal-link/contracts/model'
+import {
+  DataAdapter,
+  type AdminData,
+  type AdminRequest,
+  type PostData,
+  type PostRequest,
+} from './ports.ts'
+
+async function load(file: string): Promise<Org | undefined> {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+  }
+}
+
+// Single owner of the ObjectStack SDK handle, local files and demo data.
+export class LocalDataAdapter extends DataAdapter {
+  readonly tenantId = 'demo'
+  private handle?: Database
+  private current!: Org
+
+  private get db() {
+    assert(this.handle, 'DATABASE_UNAVAILABLE')
+    return this.handle
+  }
+  get companyId() {
+    return this.current.company.id
+  }
+  get events() {
+    return this.db.events
+  }
+  private async refresh() {
+    this.current = (await this.db.organization.snapshot()) as Org
+    return structuredClone(this.current)
+  }
+
+  async admin(request: AdminRequest): Promise<AdminData> {
+    const org = this.db.organization
+    const operator = { adminId: request.adminId, name: '平台管理员' }
+    return {
+      snapshot: () => this.refresh(),
+      definitions: async () => org.definitions(),
+      history: org.history,
+      preview: (command) => org.preview(operator, command),
+      execute: async (command) => {
+        const version = await org.execute(operator, command, request)
+        await this.refresh()
+        return version
+      },
+      previewOrganization: this.db.previewOrganization,
+      publishOrganization: async (next) => {
+        const version = await this.db.publishOrganization(next, request)
+        await this.refresh()
+        return version
+      },
+    }
+  }
+
+  async post(request: PostRequest): Promise<PostData> {
+    const { userId, postId } = request
+    const actor = actors(this.current).find((a) => a.userId === userId && a.postId === postId)
+    assert(actor, 'INACTIVE_POST')
+    const client = this.db.forActor({ userId, postId }, request)
+    const { catalog, arrayDirectory, recordFact, unitHistory, listOperations, queryRows, combine } =
+      client
+    return {
+      actor,
+      company: this.current.company.name,
+      version: this.current.version,
+      catalog,
+      arrayDirectory,
+      recordFact,
+      unitHistory,
+      listOperations,
+      queryRows,
+      combine,
+      baseArrays: async () => client.baseArrays(),
+    }
+  }
+  async open(folder: string) {
+    assert(!this.handle, 'DATABASE_ALREADY_OPEN')
+    await mkdir(folder, { recursive: true })
+    const file = join(folder, 'organization.json'),
+      pending = join(folder, 'pending.json')
+    const staged = await load(pending),
+      saved = await load(file)
+    const existing = await stat(join(folder, 'demo.sqlite')).then(
+      (s) => s.size > 0,
+      (e) => {
+        if (e.code !== 'ENOENT') throw e
+        return false
+      },
+    )
+    // Recover a 0.4 sidecar once, then resume from SDK-managed revisions.
+    this.handle = await openDatabase({
+      directory: folder,
+      tenant: this.tenantId,
+      organization: staged ?? saved ?? initial(),
+      resume: !staged,
+    })
+    try {
+      await this.refresh()
+      if (!saved && !existing && !staged) {
+        for (const [i, row] of seeds.entries()) {
+          const [userId, postId] = row.actor.split('/')
+          await this.db.forActor({ userId, postId }).recordFact({
+            requestId: 'example_' + i,
+            arrayId: row.arrayId,
+            definitionVersion: 1,
+            action: 'submit',
+            values: row.values,
+          })
+        }
+      }
+      if (staged) await rename(pending, pending + '.imported')
+      if (saved) await rename(file, file + '.imported')
+    } catch (e) {
+      await this.close()
+      throw e
+    }
+  }
+
+  async close() {
+    await this.handle?.close()
+    this.handle = undefined
+  }
+}

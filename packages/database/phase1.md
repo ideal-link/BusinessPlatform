@@ -4,11 +4,14 @@
 
 ## 复现
 
-本次使用 Linux x64、Node.js 24.24.0、npm 11.21.3。解压后在包含 package.json 的目录运行以下命令。首次安装需能访问 npm，测试时不需要外部服务。
+历史样本使用 Linux x64、Node.js 24.24.0、npm 11.21.3。首次安装需能访问 npm，测试时不需要外部服务。
+
+从 BusinessPlatform 工作区根目录开始。
 
 ```bash
-npm ci --ignore-scripts --no-audit --no-fund
-npm run test:base
+pnpm install --frozen-lockfile
+cd packages/database
+pnpm run test:base
 ```
 
 成功时输出 `RESULT 12 passed`。查看 `OUTPUT` 指向的本地临时目录，其中有业务库 business.sqlite、分析库 metrics.duckdb、倒序重建的 rebuilt.duckdb，以及 events.json 和 results.json。每次运行创建新目录。随包的 sample 目录附本次实测的四条业务事件和十二项验证结果，员工内部 ID 在不同运行之间会变化。

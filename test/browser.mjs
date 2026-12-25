@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 // Each run starts its own server and SDK store. Never write fixtures into a user's demo.
 test('业务人员从零配出仓库盘点，并按权限回查和统计', { timeout: 90000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'gwy-ui-'))
-  const proc = spawn(process.execPath, ['build/src/server.js'], {
+  const proc = spawn(process.execPath, ['apps/api/build/src/server.js'], {
     env: { ...process.env, PORT: '0', DATA_DIR: dir },
     stdio: ['ignore', 'pipe', 'inherit'],
   })

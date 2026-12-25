@@ -6,36 +6,26 @@
   "engines": {
     "node": ">=24"
   },
+  "packageManager": "pnpm@11.25.0",
   "scripts": {
-    "build": "npm run check && npm run build:server && vite build",
-    "check": "tsc --noEmit",
-    "build:server": "tsc -p tsconfig.server.json",
-    "start": "node build/src/server.js",
-    "demo": "npm run build && npm start",
-    "test": "npm run build:server && node --test build/test/*.test.js",
-    "test:ui": "npm run build && node test/browser.mjs",
-    "test:upgrade": "npm run build:server && node test/upgrade.mjs",
-    "example:sdk": "node examples/arrival.ts"
-  },
-  "dependencies": {
-    "@ideal-link/database": "file:vendor/ideal-link-database-0.6.0.tgz",
-    "@nestjs/common": "12.7.6",
-    "@nestjs/core": "12.7.6",
-    "@nestjs/platform-fastify": "12.7.6",
-    "fastify": "5.12.10",
-    "lucide-react": "0.562.0",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2",
-    "zod": "4.6.7"
+    "build": "turbo run build",
+    "build:server": "turbo run build --filter=@ideal-link/api...",
+    "check": "turbo run check",
+    "start": "node apps/api/build/src/server.js",
+    "demo": "pnpm run build && pnpm start",
+    "test": "turbo run build test && node --test test/workspace.test.mjs",
+    "test:api": "turbo run test --filter=@ideal-link/api",
+    "test:database": "pnpm --filter @ideal-link/database test",
+    "test:p0": "pnpm --filter @ideal-link/database run test:p0",
+    "test:ui": "pnpm run build && node test/browser.mjs",
+    "test:upgrade": "pnpm run build:server && node test/upgrade.mjs",
+    "example:sdk": "turbo run build --filter=@ideal-link/contracts && node apps/api/examples/arrival.ts",
+    "demo:sdk": "pnpm --filter @ideal-link/database run demo:sdk",
+    "demo:payment": "pnpm --filter @ideal-link/database run demo:payment",
+    "explore": "pnpm --filter @ideal-link/database run explore"
   },
   "devDependencies": {
-    "@types/node": "24.10.1",
-    "@types/react": "19.2.7",
-    "@types/react-dom": "19.2.3",
     "playwright-core": "1.53.2",
-    "typescript": "5.9.3",
-    "vite": "7.3.1"
+    "turbo": "2.11.17"
   }
 }
