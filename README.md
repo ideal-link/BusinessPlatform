@@ -4,7 +4,7 @@
 
 ## 选择数据库
 
-团队联调推荐 PostgreSQL。设置 `DATABASE_URL` 后执行 `pnpm run build` 和 `pnpm run start:postgres`。现有 SQLite 用户先看[PostgreSQL 启动与迁移](docs/postgres.md)，完成一次停机导入。数据库切换不改变三个管理入口或岗位 SDK 的使用方式。
+团队联调推荐 PostgreSQL。设置 `DATABASE_URL` 后执行 `pnpm run build`，首次部署先[初始化统一账号](docs/accounts.md)，再执行 `pnpm run start:postgres`。现有 SQLite 用户先看[PostgreSQL 启动与迁移](docs/postgres.md)，完成一次停机导入。数据库切换不改变三个管理入口或岗位 SDK 的使用方式。
 
 ## 本机启动
 

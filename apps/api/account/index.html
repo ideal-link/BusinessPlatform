@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>账号中心 · 公务云</title>
+    <link rel="stylesheet" href="/account.css" />
+    <script defer src="/account.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <strong><span class="logo">云</span> 公务云</strong> <span class="sub">统一账号中心</span>
+        <div class="space"></div>
+        <span id="who"></span><button hidden id="logout">退出全部平台</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="guest" class="panel narrow" hidden>
+        <h1>登录公务云</h1>
+        <p>使用同一个账号访问共效社、公务侯和企业工作台。</p>
+        <form id="login">
+          <label
+            >账号<input name="login" autocomplete="username" required maxlength="48" autofocus
+          /></label>
+          <label
+            >密码<input
+              name="password"
+              autocomplete="current-password"
+              required
+              type="password"
+              maxlength="128"
+          /></label>
+          <button class="primary">登录</button>
+        </form>
+        <p>首次登录请使用管理员提供的临时密码。</p>
+      </section>
+      <div id="home" hidden>
+        <h1>我的应用</h1>
+        <p id="roles"></p>
+        <div id="portals"></div>
+      </div>
+      <details class="panel" id="security" hidden>
+        <summary>修改密码</summary>
+        <form id="password">
+          <p>新密码至少 12 位。修改后，所有已登录设备都需要重新登录。</p>
+          <label
+            >当前密码<input
+              type="password"
+              name="old"
+              required
+              maxlength="128"
+              autocomplete="current-password"
+          /></label>
+          <label
+            >新密码<input
+              type="password"
+              name="next"
+              minlength="12"
+              maxlength="128"
+              required
+              autocomplete="new-password"
+          /></label>
+          <label
+            >再次输入新密码<input
+              type="password"
+              name="repeat"
+              minlength="12"
+              maxlength="128"
+              required
+              autocomplete="new-password"
+          /></label>
+          <button class="primary">保存并重新登录</button>
+        </form>
+      </details>
+      <section class="panel" id="admin" hidden>
+        <div class="bar">
+          <h2>用户与访问权限</h2>
+          <div class="space"></div>
+          <button id="create" class="primary">创建用户</button>
+        </div>
+        <p>管理权限按入口授予。企业业务权限来自绑定人员的有效任职、数组授权和数元权限。</p>
+        <div id="users"></div>
+      </section>
+      <p id="notice" role="status"></p>
+    </main>
+    <dialog id="editor">
+      <form id="user">
+        <h2 id="action"></h2>
+        <label
+          >登录账号<input
+            name="login"
+            placeholder="2 至 48 位字母、数字、点、短横线或下划线"
+            pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{1,47}"
+            maxlength="48"
+            required
+        /></label>
+        <fieldset>
+          <legend>管理权限</legend>
+          <label><input type="checkbox" value="platform-admin" name="roles" />共效社管理员</label>
+          <label><input type="checkbox" value="product-admin" name="roles" />公务侯管理员</label>
+          <label><input type="checkbox" value="admin" name="roles" />企业管理员</label>
+        </fieldset>
+        <label>企业人员<select name="employee"></select></label>
+        <p id="posts"></p>
+        <label id="enabled"><input type="checkbox" name="enabled" />启用账号</label>
+        <p class="alert" id="editorError" role="alert"></p>
+        <div class="bar">
+          <button type="button" data-close>取消</button><button class="primary">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="reset">
+      <h2>重置密码</h2>
+      <p id="resetInfo"></p>
+      <div class="bar">
+        <button data-close>取消</button><button id="confirmReset" class="primary">确认重置</button>
+      </div>
+    </dialog>
+    <dialog id="secret">
+      <h2>临时密码</h2>
+      <p id="recipient"></p>
+      <code id="temp"></code>
+      <p>仅显示一次。请通过安全渠道交给本人，首次登录必须改密。</p>
+      <button class="primary" data-close>已保存</button>
+    </dialog>
+  </body>
+</html>

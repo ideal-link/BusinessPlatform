@@ -1,3 +1,4 @@
+import { account, allowed, businessRequest, openPortal } from '@ideal-link/array-designer'
 import { enterpriseRoutes as routes, type OperationName } from '@ideal-link/contracts/enterprise'
 import { createRoot } from 'react-dom/client'
 import { useState, useRef, useEffect } from 'react'
@@ -101,7 +102,9 @@ function App() {
     [toast, setToast] = useState(''),
     [menu, setMenu] = useState(false),
     [key, setKey] = useState(0)
-  const roster = useRef<View['actors']>([])
+  const roster = useRef<View['actors']>(account.demo ? [] : account.posts)
+  const canManage = allowed('admin')
+  const start = canManage ? 0 : 3
   const timer = useRef(0),
     seq = useRef(0)
   function message(s: string) {
@@ -112,11 +115,7 @@ function App() {
   async function send<T>(id: string, op: OperationName, input?: unknown): Promise<T> {
     const n = seq.current
     try {
-      const response = await fetch(routes[op], {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actor: id, input }),
-      })
+      const response = await businessRequest(routes[op], id, input)
       const { value, trace, error } = await response.json()
       if (error) throw Error(errors[error] || error)
       if (n === seq.current) setTraces((l) => [...trace.reverse(), ...l].slice(0, 20))
@@ -132,12 +131,19 @@ function App() {
     const picked =
       j.actor ??
       roster.current.find((a) => a.postId === j.post)?.id ??
-      (actor !== 'admin' ? actor : p === 3 || p === 6 ? 'lin/buyer' : 'wang/manager')
+      (actor !== 'admin'
+        ? actor
+        : !account.demo
+          ? roster.current[0]?.id
+          : p === 3 || p === 6
+            ? 'lin/buyer'
+            : 'wang/manager')
     const next =
       p < 3 || p === 5
         ? 'admin'
         : (roster.current.find((a) => a.id === picked)?.id ?? roster.current[0]?.id)
-    if (!next) return message('请先给一个岗位安排任职人员')
+    if (!next) return message('当前账号没有有效任职，请联系管理员')
+    if (next === 'admin' && !canManage) return message('当前账号无管理权限')
     setNavigating(true)
     const current = ++seq.current
     if (next !== actor) setTraces([])
@@ -145,7 +151,7 @@ function App() {
     if (seq.current !== current) return
     setNavigating(false)
     if (!data) return
-    if (next === 'admin') roster.current = data.actors
+    if (account.demo && next === 'admin') roster.current = data.actors
     setActor(next)
     setView(data)
     setPage(p)
@@ -154,7 +160,7 @@ function App() {
     setKey((k) => k + 1)
   }
   useEffect(() => {
-    void go(0)
+    void go(start)
   }, [])
   async function changeOrg(changes: OrgChange[], title: string, done?: () => void) {
     const command = { changes, reason: title, requestId: uid(), expectedVersion: view!.version }
@@ -172,7 +178,7 @@ function App() {
       if (preview.command) await api('orgExecute', preview.command)
       else await api('publish', preview.draft)
       const current = await api<View>('state')
-      roster.current = current.actors
+      if (account.demo) roster.current = current.actors
       setView(current)
       setPreview(undefined)
       preview.done?.()
@@ -185,8 +191,9 @@ function App() {
   if (!view)
     return (
       <main className="empty">
-        {toast || '正在打开本地数据平台…'}
-        <button onClick={() => go(0)}>重新连接</button>
+        {toast || '正在打开企业工作台…'}
+        <button onClick={() => go(start)}>重新连接</button>
+        {!account.demo && <a href="/account">账号中心</a>}
       </main>
     )
   const Comp = [Organization, Catalog, Grants, Workbench, ReportPage, Inherited, Payments][page]
@@ -206,28 +213,33 @@ function App() {
           </div>
           <div>
             <b>{view.company}</b>
-            <small>演示企业</small>
+            <small>{account.demo ? '演示企业' : account.login}</small>
           </div>
         </div>
         <nav>
-          {[0, 1, 5, 2, 3, 6, 4].map((i) => {
-            const s = nav[i]
-            const Icon = icons[i]
-            return (
-              <div key={s}>
-                {(i === 0 || i === 3) && <label>{i === 0 ? '配置中心' : '业务工作台'}</label>}
-                <button className={page === i ? 'on' : ''} onClick={() => go(i)}>
-                  <Icon />
-                  {s}
-                </button>
-              </div>
+          {[0, 1, 5, 2, 3, 6, 4]
+            .filter((i) =>
+              i < 3 || i === 5 ? canManage : account.demo || account.posts.length > 0,
             )
-          })}
+            .map((i) => {
+              const s = nav[i]
+              const Icon = icons[i]
+              return (
+                <div key={s}>
+                  {(i === 0 || i === 3) && <label>{i === 0 ? '配置中心' : '业务工作台'}</label>}
+                  <button className={page === i ? 'on' : ''} onClick={() => go(i)}>
+                    <Icon />
+                    {s}
+                  </button>
+                </div>
+              )
+            })}
         </nav>
         <div className="grow" />
         <div className="upstream-links">
-          <a href="/platform/">共效社后台 ↗</a>
-          <a href="/product/">公务侯后台 ↗</a>
+          {allowed('platform-admin') && <a href="/platform/">共效社后台 ↗</a>}
+          {allowed('product-admin') && <a href="/product/">公务侯后台 ↗</a>}
+          {!account.demo && <a href="/account">账号中心 ↗</a>}
         </div>
         <button className="sdkbox" onClick={() => showJson(true)}>
           <span className="row">
@@ -264,7 +276,7 @@ function App() {
               </span>
             ) : (
               <Select
-                label="切换演示身份"
+                label={account.demo ? '切换演示身份' : '我的岗位'}
                 disabled={navigating}
                 value={actor}
                 onChange={(actor) => go(page, { actor })}
@@ -369,7 +381,7 @@ function App() {
           ) : (
             <div className="pad">
               {actor === 'admin' && <button onClick={() => showJson('events')}>平台事件</button>}
-              <p>当前演示身份最近 20 次调用。切换身份后清空，写入参数只显示数元键。</p>
+              <p>当前身份最近 20 次调用。切换身份后清空，写入参数只显示数元键。</p>
               {!traces.length && <Empty text="试试新增部门、预览变更，或进入岗位录入。" />}
               {traces.map((t, i) => (
                 <details key={i} open={i === 0}>
@@ -397,4 +409,4 @@ function App() {
     </ctx.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+void openPortal(() => createRoot(document.getElementById('root')!).render(<App />))

@@ -81,7 +81,7 @@ flowchart TD
 
 [HTTP 入口](../apps/api/src/http/http.module.ts)保留 `POST /api` 和按操作命名的接口。[进程内入口](../apps/api/src/platform.ts)无需监听端口。两者都进入同一组模块。
 
-接口接收 JSON 请求，反向代理可以保留原始 `Host` 和 `Origin`。服务仍监听 `127.0.0.1`，浏览器通过同源地址访问页面和接口。
+PostgreSQL 模式使用[统一登录](accounts.md)，要求登录会话、受信任的 Host、同源 Origin 和请求头。以下 actor 示例仅用于 SQLite 本机演示。服务仍监听 `127.0.0.1`，浏览器通过同源地址访问页面和接口。
 
 ```sh
 curl -i http://127.0.0.1:3280/api/query/report \
@@ -93,7 +93,7 @@ curl -i http://127.0.0.1:3280/api \
   -d '{"actor":"wang/manager","op":"report","input":{"arrayId":"arr_arrival","measure":"quantity","withPosts":true}}'
 ```
 
-两次调用应得到相同的明细和统计。成功响应含 `value` 和 `trace`，失败响应含 `error`。独立路径拒绝请求体指定 `op`。每次操作的[上下文](../apps/api/src/access/access.module.ts)单独创建并冻结，含租户、企业、人员和岗位，或管理员身份。演示允许通过 `actor` 切换身份，正式部署必须从登录会话解析并确认权限。
+两次调用应得到相同的明细和统计。成功响应含 `value` 和 `trace`，失败响应含 `error`。独立路径拒绝请求体指定 `op`。每次操作的[上下文](../apps/api/src/access/access.module.ts)单独创建并冻结，含租户、企业、人员和岗位，或管理员身份。SQLite 演示允许通过 `actor` 切换身份。PostgreSQL 模式拒绝客户端传入 `actor`，从登录会话和当前任职解析并核验权限。
 
 | 编号 | 作用 |
 | --- | --- |

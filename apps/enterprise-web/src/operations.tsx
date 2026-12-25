@@ -67,7 +67,7 @@ export function Workbench() {
   }
   return (
     <>
-      <Title title="岗位录入" sub="用当前任职身份登记一条事实。右上角可切换演示人员。">
+      <Title title="岗位录入" sub="用当前任职身份登记一条事实。">
         <button onClick={() => go(4, { actor, array: cur?.address.array.id })}>
           查看记录
           <ArrowRight />
@@ -316,7 +316,7 @@ export function ReportPage() {
       <>
         {header}
         <div className="panel">
-          <Empty text="当前岗位暂无可读数组，请切换演示身份。" />
+          <Empty text="当前岗位暂无可读数组，请检查岗位授权。" />
         </div>
       </>
     )

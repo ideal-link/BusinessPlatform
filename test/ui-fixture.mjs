@@ -17,7 +17,7 @@ export async function fixture(t) {
     env.DATABASE_URL = process.env.BP_UI_PG_URL
     env.BP_SEED_DEMO = '1'
   }
-  const proc = spawn(process.execPath, ['apps/api/build/src/server.js'], {
+  const proc = spawn(process.execPath, ['apps/api/build/src/server.js', '--test-fixture'], {
     env,
     stdio: ['ignore', 'pipe', 'inherit'],
   })

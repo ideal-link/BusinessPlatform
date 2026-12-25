@@ -12,6 +12,10 @@ import {
 } from '../data/ports.ts'
 import type { Trace } from '@ideal-link/contracts/model'
 
+const subjects = new WeakMap<RequestIds, string>()
+export function bindAccount(ids: RequestIds, login: string) {
+  subjects.set(ids, 'account:' + login)
+}
 export function createRequestIds(): RequestIds {
   return Object.freeze({ requestId: randomUUID(), traceId: randomUUID() })
 }
@@ -45,8 +49,7 @@ export type Session = PostContext | AdminContext
 @Injectable()
 export class AccessService {
   constructor(private readonly data: DataAdapter) {}
-  // The local demo allows selecting a role. Production must resolve this from
-  // the authenticated session. No identity fields come from the command DTO.
+  // HTTP login binds the principal to these server-generated request IDs.
   resource(actor: string, scope: ResourceScope, ids: RequestIds): ResourceContext {
     const roles = { platform: 'platform-admin', product: 'product-admin', enterprise: 'admin' }
     assert(actor === roles[scope], 'SCOPE_FORBIDDEN')
@@ -54,7 +57,7 @@ export class AccessService {
       ...ids,
       tenantId: this.data.tenantId,
       companyId: this.data.companyId,
-      adminId: scope === 'enterprise' ? 'demo-admin' : actor,
+      adminId: subjects.get(ids) ?? (scope === 'enterprise' ? 'demo-admin' : actor),
     })
     return {
       actor,
@@ -81,7 +84,7 @@ export class AccessService {
     const log = new CallLog(ids)
     if (actor === 'admin') {
       assert(scope !== 'post', 'SELECT_ACTOR')
-      const request = Object.freeze({ ...base, adminId: 'demo-admin' })
+      const request = Object.freeze({ ...base, adminId: subjects.get(ids) ?? 'demo-admin' })
       return { actor, request, admin: await this.data.admin(request), log }
     }
     assert(scope !== 'admin', 'ADMIN_REQUIRED')

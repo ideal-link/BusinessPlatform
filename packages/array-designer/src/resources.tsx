@@ -1,3 +1,4 @@
+import { account, allowed, businessRequest, enterprise } from './account.js'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Layers3, RefreshCw, CheckCircle2, Boxes } from 'lucide-react'
 import type {
@@ -27,11 +28,7 @@ const errors: Record<string, string> = {
 
 export function adminRequest(actor: string) {
   return async function request<T>(url: string, input?: unknown): Promise<T> {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor, input }),
-    })
+    const res = await businessRequest(url, actor, input)
     const reply = await res.json()
     if (!res.ok || reply.error) throw Error(reply.error ?? '请求失败')
     return reply.value
@@ -59,15 +56,22 @@ export function AdminConsole({
             <Layers3 size={24} />
             {title}管理平台
           </strong>
-          <span>本地演示 · {role}</span>
-          <a href={other.href}>
-            {other.label}后台
-            <ArrowUpRight />
-          </a>
-          <a href="/">
-            企业业务平台
-            <ArrowUpRight />
-          </a>
+          <span>
+            {account.demo ? '本地演示' : account.login} · {role}
+          </span>
+          {!account.demo && <a href="/account">账号中心</a>}
+          {allowed(scope === 'platform' ? 'product-admin' : 'platform-admin') && (
+            <a href={other.href}>
+              {other.label}后台
+              <ArrowUpRight />
+            </a>
+          )}
+          {enterprise() && (
+            <a href="/">
+              企业业务平台
+              <ArrowUpRight />
+            </a>
+          )}
         </div>
       </div>
       <div className="ra-wrap">{children}</div>

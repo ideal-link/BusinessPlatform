@@ -1,3 +1,4 @@
+import { openPortal } from '@ideal-link/array-designer'
 import { createRoot } from 'react-dom/client'
 import {
   AdminConsole,
@@ -46,4 +47,4 @@ function ProductArrays() {
     </AdminConsole>
   )
 }
-createRoot(document.getElementById('root')!).render(<ProductArrays />)
+void openPortal(() => createRoot(document.getElementById('root')!).render(<ProductArrays />))

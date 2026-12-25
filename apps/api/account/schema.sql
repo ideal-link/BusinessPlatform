@@ -1,0 +1,33 @@
+-- Run once per database as the application role in a pre-created bp_auth schema.
+BEGIN;
+CREATE TABLE IF NOT EXISTS bp_auth.accounts (
+  tenant text NOT NULL,
+  login text NOT NULL,
+  verifier text NOT NULL,
+  owner boolean NOT NULL DEFAULT false,
+  roles text[] NOT NULL DEFAULT '{}',
+  employee text,
+  enabled boolean NOT NULL DEFAULT true,
+  must_change boolean NOT NULL DEFAULT true,
+  revision integer NOT NULL DEFAULT 1,
+  changed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant,login),
+  UNIQUE (tenant,employee),
+  CHECK (roles <@ ARRAY['platform-admin','product-admin','admin']::text[]),
+  CHECK (NOT owner OR enabled)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_owner ON bp_auth.accounts(tenant) WHERE owner;
+CREATE TABLE IF NOT EXISTS bp_auth.sessions (
+  digest text PRIMARY KEY,
+  tenant text NOT NULL,
+  login text NOT NULL,
+  revision integer NOT NULL,
+  expires timestamptz NOT NULL,
+  FOREIGN KEY (tenant,login) REFERENCES bp_auth.accounts(tenant,login) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS session_expiry ON bp_auth.sessions(expires);
+CREATE TABLE IF NOT EXISTS bp_auth.changes (
+  tenant text NOT NULL, subject text NOT NULL, changed_by text NOT NULL,
+  action text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now()
+);
+COMMIT;

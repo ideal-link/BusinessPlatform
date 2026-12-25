@@ -1,3 +1,4 @@
+import { openPortal } from '@ideal-link/array-designer'
 import { createRoot } from 'react-dom/client'
 import { Plus } from 'lucide-react'
 import {
@@ -60,4 +61,4 @@ function Standards() {
     </AdminConsole>
   )
 }
-createRoot(document.getElementById('root')!).render(<Standards />)
+void openPortal(() => createRoot(document.getElementById('root')!).render(<Standards />))
