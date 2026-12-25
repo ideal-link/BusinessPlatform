@@ -1,3 +1,4 @@
+import { createSites, readCookie } from './sites.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
@@ -21,16 +22,9 @@ const manage = z.strictObject({
   enabled: z.boolean().default(true),
 })
 
-function allowedOrigin(request: FastifyRequest, external?: string) {
-  const host = request.headers.host
-  const port = request.raw.socket.localPort
-  if (host === '127.0.0.1:' + port || host === 'localhost:' + port) return 'http://' + host
-  if (external && external === 'https://' + host) return external
-}
-
 // The client may select one of its own posts. It never supplies a person,
 // administrative principal, tenant, or the identity used by the SDK.
-function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply) {
+function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply, app?: string) {
   const body = req.body as Record<string, unknown>
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return reply.code(400).send({ error: 'INVALID_BODY' })
@@ -46,6 +40,8 @@ function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply) 
     : inScope(productRoutes)
       ? 'product-admin'
       : 'admin'
+  if (app && role !== (app === 'enterprise' ? 'admin' : app + '-admin'))
+    return reply.code(403).send({ error: 'SITE_FORBIDDEN' })
   const { postId, ...rest } = body
   let actor: string = role
   if (postId !== undefined) {
@@ -71,8 +67,7 @@ export async function installAccounts(
   org: () => Promise<Org>,
   external?: string,
 ) {
-  if (external && (!external.startsWith('https://') || new URL(external).origin !== external))
-    throw new Error('INVALID_BP_ORIGIN')
+  const sites = createSites(external)
   try {
     await store.ready()
   } catch (err) {
@@ -82,17 +77,8 @@ export async function installAccounts(
   server.addHook('onClose', async () => store.close())
   const current = new WeakMap<FastifyRequest, Account>()
   const name = (req: FastifyRequest) =>
-    allowedOrigin(req, external)?.startsWith('https:') ? '__Host-bp' : 'bp_local'
-  function token(req: FastifyRequest) {
-    const prefix = name(req) + '='
-    return (
-      req.headers.cookie
-        ?.split(';')
-        .map((v) => v.trim())
-        .find((v) => v.startsWith(prefix))
-        ?.slice(prefix.length) ?? ''
-    )
-  }
+    sites.identify(req)?.origin.startsWith('https:') ? '__Host-bp' : 'bp_local'
+  const token = (req: FastifyRequest) => sites.resolve(req, readCookie(req, name(req)))
   function cookie(req: FastifyRequest, res: FastifyReply, value: string) {
     const key = name(req)
     res.header(
@@ -116,8 +102,26 @@ export async function installAccounts(
   }
   server.addHook('onRequest', async (req, res) => {
     const route = req.routeOptions.url ?? ''
-    const origin = allowedOrigin(req, external)
-    if (!origin) return res.code(403).send({ error: '域名未获授权' })
+    const site = sites.identify(req)
+    if (!site) return res.code(403).send({ error: '域名未获授权' })
+    const { origin, app } = site
+    const satellite = app === 'platform' || app === 'product' ? app : undefined
+    if (app && sites.origins && req.method === 'GET') {
+      if (route === '/auth/return' || route === '/auth/authorize') return
+      if (satellite && route === '/account')
+        return res.redirect(sites.origins.enterprise + '/account')
+      if (satellite && route === '/') return res.redirect('/' + satellite + '/')
+      for (const other of ['platform', 'product'] as const) {
+        if (app !== other && (route === '/' + other || route === '/' + other + '/'))
+          return res.redirect(sites.origins[other] + '/')
+      }
+      if (route.endsWith('/assets/:file')) {
+        const asset = (req.params as { app?: string }).app ?? 'enterprise'
+        if (asset !== app) return res.code(404).send()
+      }
+    }
+    if (satellite && route.startsWith('/auth/') && !['/auth/me', '/auth/logout'].includes(route))
+      return res.code(403).send({ error: '请使用统一账号中心' })
     if (
       req.method === 'POST' &&
       (req.headers.origin !== origin ||
@@ -134,6 +138,7 @@ export async function installAccounts(
     const page = req.method === 'GET' && !route.startsWith('/auth/') && !route.startsWith('/api')
     const denied = () => res.code(403).send({ error: '当前账号无权访问' })
     if (!user) {
+      if (page && satellite) return sites.start(satellite, res)
       if (page) return res.redirect('/account')
       return res.code(401).send({ error: '请登录' })
     }
@@ -142,7 +147,7 @@ export async function installAccounts(
     if (user.must_change) return page ? res.redirect('/account') : denied()
     if (route.startsWith('/auth/') && !user.owner) return denied()
     if (page) {
-      const path = req.url.split('?')[0]
+      const path = app ? '/' + app : req.url.split('?')[0]
       const allowed =
         path === '/platform' || path.startsWith('/platform/')
           ? user.roles.includes('platform-admin')
@@ -156,7 +161,7 @@ export async function installAccounts(
     if (req.method === 'POST' && req.routeOptions.url?.startsWith('/api')) {
       const user = current.get(req)
       if (!user || user.must_change) return res.code(401).send({ error: '请登录' })
-      return bindOperation(req, user, res)
+      return bindOperation(req, user, res, sites.identify(req)?.app)
     }
   })
   function endpoint(
@@ -182,6 +187,26 @@ export async function installAccounts(
       },
     })
   }
+  if (sites.origins) {
+    endpoint('GET', '/auth/authorize', async (req, res) => {
+      if (sites.identify(req)?.app !== 'enterprise') return res.code(403).send()
+      const session = token(req)
+      const user = await store.session(session)
+      return sites.authorize(req, res, user && !user.must_change ? session : undefined)
+    })
+    endpoint('GET', '/auth/return', async (req, res) => {
+      const target = sites.identify(req)?.app
+      if (target !== 'platform' && target !== 'product') return res.code(403).send()
+      const session = sites.redeem(req, target)
+      const user = session && (await store.session(session))
+      if (!user || user.must_change) return res.redirect('/')
+      if (!user.roles.includes(target + '-admin')) return res.redirect('/account')
+      const alias = sites.issueAlias(target, session)
+      if (!alias) return res.code(503).send({ error: '请稍后重试' })
+      cookie(req, res, alias)
+      return res.redirect('/' + target + '/')
+    })
+  }
   endpoint('POST', '/auth/login', async (req, res) => {
     const input = z.strictObject({ login, password }).parse(req.body)
     cookie(req, res, await store.login(input.login, input.password))
@@ -202,7 +227,13 @@ export async function installAccounts(
     const user = current.get(req)!
     if (user.must_change) return { login: user.login, mustChange: true }
     const posts = user.employee ? actors(await org()).filter((a) => a.userId === user.employee) : []
-    return { login: user.login, owner: user.owner, roles: user.roles, posts }
+    return {
+      login: user.login,
+      owner: user.owner,
+      roles: user.roles,
+      posts,
+      origins: sites.identify(req)?.app ? sites.origins : undefined,
+    }
   })
   endpoint('GET', '/auth/users', async (req) => {
     if (!current.get(req)?.owner) throw new AccountError(403, '无权管理账号')

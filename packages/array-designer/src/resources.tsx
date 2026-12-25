@@ -67,7 +67,7 @@ export function AdminConsole({
             </a>
           )}
           {enterprise() && (
-            <a href="/">
+            <a href={account.origins?.enterprise || '/'}>
               企业业务平台
               <ArrowUpRight />
             </a>

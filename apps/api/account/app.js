@@ -15,7 +15,7 @@ const show = (id) => {
 }
 function changed() {
   localStorage.setItem('bp-account-change', crypto.randomUUID())
-  location.replace('/account')
+  location.replace('/account' + location.search)
 }
 window.addEventListener('storage', (e) => {
   if (e.key === 'bp-account-change') location.reload()
@@ -91,10 +91,22 @@ async function openAccount() {
     el('security').querySelector('summary').textContent = '首次登录，请修改临时密码'
     return
   }
+  if (me.origins) {
+    const query = new URLSearchParams(location.search)
+    const target = query.get('target'),
+      challenge = query.get('challenge')
+    if (
+      (target === 'platform' || target === 'product') &&
+      /^[A-Za-z0-9_-]{43}$/.test(challenge || '')
+    ) {
+      location.replace('/auth/authorize?' + new URLSearchParams({ target, challenge }))
+      return
+    }
+  }
   show('home')
   const has = (role) => me.roles.includes(role)
-  if (has('platform-admin')) portal('/platform/', '共效社管理平台')
-  if (has('product-admin')) portal('/product/', '公务侯管理平台')
+  if (has('platform-admin')) portal(me.origins?.platform || '/platform/', '共效社管理平台')
+  if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
   if (has('admin') || me.posts.length) portal('/', '企业工作台')
   text(
     'roles',

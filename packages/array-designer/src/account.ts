@@ -1,6 +1,7 @@
 import type { Actor } from '@ideal-link/contracts/enterprise'
 
 type Identity = {
+  origins?: { enterprise: string; platform: string; product: string }
   demo?: boolean
   login: string
   roles: string[]

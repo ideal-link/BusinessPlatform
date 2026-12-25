@@ -9,7 +9,7 @@ import { startServer } from '../src/http/bootstrap.ts'
 
 // Requires an isolated, disposable cluster with the account schema installed.
 const url = process.env.BP_ACCOUNT_TEST_URL
-test('同源三端登录、初始改密、本人岗位、撤权与退出', { skip: !url }, async (t) => {
+test('三域单点登录、站点隔离、初始改密、本人岗位、撤权与退出', { skip: !url }, async (t) => {
   const tenant = 'check' + randomBytes(10).toString('hex')
   const folder = await mkdtemp(join(tmpdir(), 'bp-account-'))
   t.after(() => rm(folder, { recursive: true, force: true }))
@@ -22,7 +22,12 @@ test('同源三端登录、初始改密、本人岗位、撤权与退出', { ski
   } finally {
     await owner.close()
   }
-  const app = await startServer(folder, 0, { postgres: { postgresUrl: url!, tenant } }, {})
+  const app = await startServer(
+    folder,
+    0,
+    { postgres: { postgresUrl: url!, tenant } },
+    { origin: 'https://work.test,https://platform.test,https://product.test' },
+  )
   t.after(() => app.close())
   const base = await app.getUrl()
   const client = () => {
@@ -58,6 +63,58 @@ test('同源三端登录、初始改密、本人岗位、撤权与退出', { ski
   for (const path of ['/', '/platform/', '/product/']) await a(path, 200)
   for (const path of ['/api/platform/resources', '/api/product/resources', '/api/workspace/state'])
     await a(path, 200, {})
+  // Bind each return ticket to the initiating browser and destination.
+  const api = app.getHttpAdapter().getInstance()
+  async function visit(host: string, path: string, cookie = '', body?: object) {
+    return api.inject({
+      url: path,
+      method: body ? 'POST' : 'GET',
+      headers: {
+        host,
+        cookie,
+        origin: 'https://' + host,
+        'x-bp-request': '1',
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      payload: body,
+    })
+  }
+  const hub = 'work.test'
+  const signed = await visit(hub, '/auth/login', '', { login: 'owner', password: next })
+  assert.equal(signed.statusCode, 200)
+  const central = String(signed.headers['set-cookie']).split(';')[0]
+  const sessions: string[] = []
+  for (const target of ['platform', 'product']) {
+    const host = target + '.test'
+    const start = await visit(host, '/' + target + '/')
+    assert.equal(start.statusCode, 302)
+    const flow = String(start.headers['set-cookie']).split(';')[0]
+    const auth = new URL(start.headers.location!)
+    assert.equal(auth.host, hub)
+    const path = auth.pathname + auth.search
+    assert.match((await visit(hub, path)).headers.location!, /^\/account\?target=/)
+    const permit = await visit(hub, path, central)
+    const back = new URL(permit.headers.location!)
+    assert.equal(back.host, host)
+    const callback = back.pathname + back.search
+    assert.equal((await visit(host, callback)).headers['set-cookie'], undefined)
+    const result = await visit(host, callback, flow)
+    assert.equal(result.headers.location!, '/' + target + '/')
+    assert.match(String(result.headers['set-cookie']), /; Secure/)
+    const local = String(result.headers['set-cookie']).split(';')[0]
+    assert.notEqual(central, local)
+    sessions.push(local)
+    assert.equal((await visit(host, callback, flow)).headers['set-cookie'], undefined)
+    assert.equal((await visit(host, '/' + target + '/', local)).statusCode, 200)
+    assert.equal((await visit(host, '/auth/me', central)).statusCode, 401)
+    assert.equal((await visit(host, '/api/' + target + '/resources', local, {})).statusCode, 200)
+    assert.equal((await visit(host, '/api/workspace/state', local, {})).statusCode, 403)
+    assert.equal((await visit(host, '/api', local, { op: 'state' })).statusCode, 403)
+    assert.equal((await visit(host, '/auth/users', local)).statusCode, 403)
+  }
+  assert.equal((await visit('product.test', '/auth/me', sessions[0])).statusCode, 401)
+  assert.equal((await visit(hub, '/auth/logout', central, {})).statusCode, 200)
+  assert.equal((await visit('platform.test', '/auth/me', sessions[0])).statusCode, 401)
   const login = 'employee'
   const { temporaryPassword } = await a('/auth/users', 200, {
     action: 'create',
