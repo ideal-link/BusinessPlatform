@@ -17,19 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         check: [bp-check, bp-postgres, bp-ui]
-    services:
-      postgres:
-        # Empty image skips the service on the SQLite and typecheck job.
-        image: ${{ matrix.check != 'bp-check' && 'postgres:17' || '' }}
-        env:
-          POSTGRES_USER: bp_test
-          POSTGRES_PASSWORD: local_ci_only
-          POSTGRES_DB: bp_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U bp_test -d bp_test"
-          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       TURBO_TELEMETRY_DISABLED: '1'
     steps:
@@ -47,14 +34,10 @@ jobs:
         run: pnpm run check && pnpm test
       - name: Migrate and test PostgreSQL
         if: matrix.check == 'bp-postgres'
-        env:
-          PG_TEST_URL: postgresql://bp_test:local_ci_only@127.0.0.1:5432/bp_test
-        run: pnpm run test:postgres
+        run: bash .github/scripts/with-postgres.sh pnpm run test:postgres
       - name: Browser flows on PostgreSQL
         if: matrix.check == 'bp-ui'
-        env:
-          PG_TEST_URL: postgresql://bp_test:local_ci_only@127.0.0.1:5432/bp_test
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
           test -x "$CHROME_PATH"
-          pnpm run test:ui:postgres
+          bash .github/scripts/with-postgres.sh pnpm run test:ui:postgres
