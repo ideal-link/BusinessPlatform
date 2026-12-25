@@ -1,0 +1,12 @@
+import type { RequestIds } from '@ideal-link/database'
+
+// Type-only SDK boundary for all three browser clients.
+export type {
+  ResourceCommand,
+  ResourceCatalog,
+  ResourceScope,
+  ResourceRelease,
+  ResourceItem,
+  Unit,
+} from '@ideal-link/database'
+export type Trace = RequestIds & { method: string; args: unknown; result: unknown; ms: number }

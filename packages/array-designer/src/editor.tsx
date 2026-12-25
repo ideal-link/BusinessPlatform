@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import type { Unit } from '@ideal-link/contracts/model'
+import type { Unit } from '@ideal-link/contracts/shared'
 const uid = () => 'u' + crypto.randomUUID().replaceAll('-', '').slice(0, 14)
 export type Field = {
   key: string

@@ -1,7 +1,7 @@
-import type { OperationName } from '@ideal-link/contracts/routes'
+import type { OperationName } from '@ideal-link/contracts/enterprise'
 import React, { createContext, useContext } from 'react'
 import { X, Check, ChevronDown, Inbox } from 'lucide-react'
-import type { View, Org, Unit, OrgChange } from '@ideal-link/contracts/model'
+import type { View, Org, Unit, OrgChange } from '@ideal-link/contracts/enterprise'
 export const nav = [
   '组织架构',
   '数组与数元',

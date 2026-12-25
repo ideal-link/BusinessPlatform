@@ -1,6 +1,6 @@
 import { Injectable, Module } from '@nestjs/common'
 import { PaymentsPort } from '../ports.ts'
-import type { PostContext } from '../access/access.module.ts'
+import type { PostContext } from '../../../access/access.module.ts'
 import type { PaymentCommand } from '@ideal-link/database'
 
 @Injectable()

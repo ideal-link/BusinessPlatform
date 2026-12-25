@@ -1,115 +1,78 @@
 import { Injectable } from '@nestjs/common'
 import assert from 'node:assert/strict'
-import { RequestQueue } from './data/data.module.ts'
-import { AccessService, createRequestIds } from './access/access.module.ts'
-import type { AdminContext, PostContext, Session, ResourceContext } from './access/access.module.ts'
-import {
-  OrganizationPort,
-  ArraysPort,
-  RecordsPort,
-  QueryPort,
-  WorkspacePort,
-  EventsPort,
-  ResourcesPort,
-  PaymentsPort,
-} from './ports.ts'
 import type { RequestIds, ResourceScope } from '@ideal-link/database'
-import type { OperationName } from '@ideal-link/contracts/routes'
-import type { Trace } from '@ideal-link/contracts/model'
-import * as dto from './inputs.ts'
+import { platformRoutes } from '@ideal-link/contracts/platform'
+import { productRoutes } from '@ideal-link/contracts/product'
+import { enterpriseRoutes } from '@ideal-link/contracts/enterprise'
+import type { Trace } from '@ideal-link/contracts/shared'
+import { AccessService, createRequestIds } from './access/access.module.ts'
+import { RequestQueue } from './data/data.module.ts'
+import { EventsPort } from './core/ports.ts'
+import type { Action } from './core/operations.ts'
+import { envelope } from './core/inputs.ts'
+import { PlatformAdminOperations } from './modules/platform/platform.module.ts'
+import { ProductAdminOperations } from './modules/product/product.module.ts'
+import { EnterpriseOperations } from './modules/enterprise/enterprise.module.ts'
 
 export type RequestBody = { actor: string; op: string; input?: unknown }
 
 @Injectable()
 export class PlatformService {
+  private readonly actions = new Map<string, { scope: ResourceScope; action: Action }>()
   constructor(
     private readonly queue: RequestQueue,
     private readonly access: AccessService,
-    private readonly workspace: WorkspacePort,
-    private readonly organization: OrganizationPort,
-    private readonly arrays: ArraysPort,
-    private readonly records: RecordsPort,
-    private readonly query: QueryPort,
-    private readonly resources: ResourcesPort,
-    private readonly payments: PaymentsPort,
     private readonly events: EventsPort,
-  ) {}
-
-  private admin(job: Handler<AdminContext>): Action {
-    return async (actor, input, ids) =>
-      execute(await this.access.resolve(actor, 'admin', ids), input, job)
-  }
-  private post(job: Handler<PostContext>): Action {
-    return async (actor, input, ids) =>
-      execute(await this.access.resolve(actor, 'post', ids), input, job)
+    platform: PlatformAdminOperations,
+    product: ProductAdminOperations,
+    enterprise: EnterpriseOperations,
+  ) {
+    this.register('platform', platformRoutes, platform.actions)
+    this.register('product', productRoutes, product.actions)
+    this.register('enterprise', enterpriseRoutes, enterprise.actions)
   }
 
-  private resource(scope: ResourceScope, write = false): Action {
-    return async (actor, input, ids) =>
-      execute(this.access.resource(actor, scope, ids), input, (ctx, v) => {
-        if (write) return this.resources.execute(ctx, dto.resource.parse(v))
-        dto.empty.parse(v)
-        return this.resources.catalog(ctx)
-      })
-  }
-  // Register operations once. The context and call log belong to each invocation.
-  private readonly actions: Record<OperationName, Action> = {
-    platformCatalog: this.resource('platform'),
-    platformChange: this.resource('platform', true),
-    productCatalog: this.resource('product'),
-    productChange: this.resource('product', true),
-    enterpriseCatalog: this.resource('enterprise'),
-    enterpriseChange: this.resource('enterprise', true),
-    paymentOverview: this.post((ctx, v) => this.payments.overview(ctx, dto.overview.parse(v))),
-    paymentDetail: this.post((ctx, v) => this.payments.detail(ctx, dto.detail.parse(v))),
-    paymentOperate: this.post((ctx, v) => this.payments.operate(ctx, dto.payment.parse(v))),
-    state: async (actor, _input, ids) =>
-      execute(await this.access.resolve(actor, 'either', ids), undefined, (ctx) =>
-        this.workspace.state(ctx),
-      ),
-    events: this.admin((ctx, v) => this.events.history(ctx, dto.events.parse(v))),
-    orgPreview: this.admin((ctx, v) => this.organization.preview(ctx, dto.command.parse(v))),
-    orgExecute: this.admin((ctx, v) => this.organization.execute(ctx, dto.command.parse(v))),
-    orgHistory: this.admin((ctx, v) =>
-      this.organization.history(ctx, dto.organizationHistory.parse(v)),
-    ),
-    preview: this.admin((ctx, v) => this.arrays.configure(ctx, dto.policy.parse(v), false)),
-    publish: this.admin((ctx, v) => this.arrays.configure(ctx, dto.policy.parse(v), true)),
-    directory: this.post((ctx) => this.arrays.directory(ctx)),
-    history: this.post((ctx, v) => this.arrays.history(ctx, dto.unitHistory.parse(v))),
-    record: this.post((ctx, v) => this.records.submit(ctx, dto.fact.parse(v))),
-    event: this.post((ctx, v) => this.records.event(ctx, dto.event.parse(v))),
-    report: this.post((ctx, v) => this.query.report(ctx, dto.report.parse(v))),
+  private register<K extends string>(
+    scope: ResourceScope,
+    routes: Record<K, string>,
+    actions: Record<K, Action>,
+  ) {
+    for (const name of Object.keys(routes) as K[]) {
+      assert(!this.actions.has(name) && Object.hasOwn(actions, name), 'INVALID_OPERATION_BINDING')
+      const action = actions[name]
+      assert(scope === 'enterprise' || action.kind === 'resource', 'INVALID_OPERATION_SCOPE')
+      this.actions.set(name, { scope, action })
+    }
   }
 
   async run(body: RequestBody, ids: RequestIds = createRequestIds()) {
-    const { actor, op, input } = dto.envelope.parse(structuredClone(body))
-    assert(Object.hasOwn(this.actions, op), 'UNKNOWN_ACTION')
+    const { actor, op, input } = envelope.parse(structuredClone(body))
+    const binding = this.actions.get(op)
+    assert(binding, 'UNKNOWN_ACTION')
+    const { scope, action } = binding
     // Resolve identity after preceding writes, including handovers, commit.
-    const result = await this.queue.run(() => this.actions[op as OperationName](actor, input, ids))
-    // Wake consumers only after the request leaves the serial write queue.
-    if (
-      op === 'record' ||
-      op === 'publish' ||
-      op === 'orgExecute' ||
-      op.endsWith('Change') ||
-      op === 'paymentOperate'
-    )
-      this.events.notify()
+    const result = await this.queue.run(async () => {
+      switch (action.kind) {
+        case 'resource':
+          return invoke(this.access.resource(actor, scope, ids), action.run, input)
+        case 'admin':
+          return invoke(await this.access.resolve(actor, 'admin', ids), action.run, input)
+        case 'post':
+          return invoke(await this.access.resolve(actor, 'post', ids), action.run, input)
+        case 'either':
+          return invoke(await this.access.resolve(actor, 'either', ids), action.run, input)
+      }
+    })
+    // A failed operation never wakes subscribers. Wake only after the queue is released.
+    if (action.mode === 'write') this.events.notify()
     return result
   }
 }
 
-type Handler<T extends Session | ResourceContext> = (ctx: T, input: unknown) => Promise<unknown>
-type Action = (
-  actor: string,
-  input: unknown,
-  ids: RequestIds,
-) => Promise<{ value: unknown; trace: Trace[] }>
-async function execute<T extends Session | ResourceContext>(
+async function invoke<T extends { log: { trace: Trace[] } }>(
   ctx: T,
+  handle: (ctx: T, input: unknown) => Promise<unknown>,
   input: unknown,
-  job: Handler<T>,
 ) {
-  return { value: await job(ctx, input), trace: ctx.log.trace }
+  return { value: await handle(ctx, input), trace: ctx.log.trace }
 }

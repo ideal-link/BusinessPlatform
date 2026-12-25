@@ -88,6 +88,12 @@ importers:
       '@ideal-link/array-designer':
         specifier: workspace:*
         version: link:../../packages/array-designer
+      '@ideal-link/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      lucide-react:
+        specifier: 0.562.0
+        version: 0.562.0(react@19.2.3)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -113,6 +119,9 @@ importers:
       '@ideal-link/array-designer':
         specifier: workspace:*
         version: link:../../packages/array-designer
+      '@ideal-link/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       react:
         specifier: 19.2.3
         version: 19.2.3

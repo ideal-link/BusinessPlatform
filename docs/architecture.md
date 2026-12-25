@@ -33,9 +33,9 @@ flowchart TD
 
 | 应用或包 | 职责 | 允许的工作区依赖 |
 | --- | --- | --- |
-| [platform-admin](../apps/platform-admin) | 共效社标准、扩展与产品授权 | array-designer |
-| [product-admin](../apps/product-admin) | 公务侯继承与企业授权 | array-designer |
-| [array-designer](../packages/array-designer) | 数元编辑与校验、版本采用、授权和岗位分配 | contracts |
+| [platform-admin](../apps/platform-admin) | 共效社标准、扩展与产品授权 | array-designer 和 contracts |
+| [product-admin](../apps/product-admin) | 公务侯继承与企业授权 | array-designer 和 contracts |
+| [array-designer](../packages/array-designer) | 数元编辑与校验、目录布局、发布及授权表单控件 | contracts |
 | [enterprise-web](../apps/enterprise-web) | 企业工作台和配置页面 | array-designer 和 contracts |
 | [api](../apps/api) | NestJS 接口、权限、事件调度、静态资源托管 | contracts 和 database |
 | [contracts](../packages/contracts) | 共享路由、视图类型、数组与授权模型 | 仅在类型检查时引用 SDK 声明 |
@@ -45,20 +45,20 @@ flowchart TD
 
 ## 模块接口
 
-[PlatformService](../apps/api/src/platform.service.ts) 通过[接口定义](../apps/api/src/ports.ts)注入功能模块。各模块仅导出自己的接口，实际实现由 Nest 绑定。[路由表](../packages/contracts/src/routes.ts)列出所有 POST 路径。
+[PlatformService](../apps/api/src/platform.service.ts) 从[三个业务模块](../apps/api/src/modules)装配处理器，每个模块声明自己的校验规则、处理函数和读写类型。公共层固定资源作用域，在请求队列中解析身份，成功写入后才通知订阅者。各模块通过[公共接口](../apps/api/src/core/ports.ts)及[企业接口](../apps/api/src/modules/enterprise/ports.ts)使用 Nest 注入服务。[路由表](../packages/contracts/src/routes.ts)合并三端地址，并校验操作名及路径唯一。
 
 | 模块 | 接口 | 操作 |
 | --- | --- | --- |
 | [三级配置](../apps/api/src/resources/resources.module.ts) | ResourcesPort | `platform`、`product`、`enterprise` 各有 `Catalog` 读目录和 `Change` 发布、授权或撤权 |
-| [款项](../apps/api/src/payments/payments.module.ts) | PaymentsPort | `paymentOperate` 办理、`paymentOverview` 汇总、`paymentDetail` 查询单据和历史 |
-| [工作台](../apps/api/src/workspace/workspace.module.ts) | WorkspacePort | `state` 按身份返回配置或授权目录 |
-| [组织](../apps/api/src/organization/organization.module.ts) | OrganizationPort | `orgPreview`、`orgExecute`、`orgHistory` 管理部门、人岗和变更记录 |
+| [款项](../apps/api/src/modules/enterprise/payments/payments.module.ts) | PaymentsPort | `paymentOperate` 办理、`paymentOverview` 汇总、`paymentDetail` 查询单据和历史 |
+| [工作台](../apps/api/src/modules/enterprise/workspace/workspace.module.ts) | WorkspacePort | `state` 按身份返回配置或授权目录 |
+| [组织](../apps/api/src/modules/enterprise/organization/organization.module.ts) | OrganizationPort | `orgPreview`、`orgExecute`、`orgHistory` 管理部门、人岗和变更记录 |
 | [数组](../apps/api/src/arrays/arrays.module.ts) | ArraysPort | `preview`、`publish`、`directory`、`history` 管理定义、授权、基础数组和数元版本 |
-| [登记](../apps/api/src/records/records.module.ts) | RecordsPort | `record` 写入原始动作，`event` 回查当时的组织与数元 |
-| [取数](../apps/api/src/query/query.module.ts) | QueryPort | `report` 编排明细、筛选、分组与联合统计 |
+| [登记](../apps/api/src/modules/enterprise/records/records.module.ts) | RecordsPort | `record` 写入原始动作，`event` 回查当时的组织与数元 |
+| [取数](../apps/api/src/modules/enterprise/query/query.module.ts) | QueryPort | `report` 编排明细、筛选、分组与联合统计 |
 | [平台事件](../apps/api/src/events/events.module.ts) | EventsPort | `events` 供管理员查提交日志，`notify()` 仅供服务端唤醒订阅者 |
 
-普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [DTO 校验](../apps/api/src/inputs.ts)、路由、操作的身份要求以及新旧接口测试。新增写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。
+普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [本级 DTO 校验](../apps/api/src/modules/enterprise/inputs.ts)、路由、操作的身份要求以及新旧接口测试。新增写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。
 
 ## 三级配置与办理
 

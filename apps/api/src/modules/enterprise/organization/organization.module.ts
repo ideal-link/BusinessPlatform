@@ -1,7 +1,7 @@
 import { Injectable, Module } from '@nestjs/common'
 import type { OrganizationCommand } from '@ideal-link/database'
-import type { AdminContext } from '../access/access.module.ts'
-import type { AdminData } from '../data/ports.ts'
+import type { AdminContext } from '../../../access/access.module.ts'
+import type { AdminData } from '../../../data/ports.ts'
 import { OrganizationPort } from '../ports.ts'
 
 @Injectable()

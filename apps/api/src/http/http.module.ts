@@ -34,7 +34,7 @@ import { ZodError } from 'zod'
 import { AppModule } from '../app.module.ts'
 import { PlatformService } from '../platform.service.ts'
 import type { RequestBody } from '../platform.service.ts'
-import { routed } from '../inputs.ts'
+import { routed } from '../core/inputs.ts'
 import { routes, type OperationName } from '@ideal-link/contracts/routes'
 
 @Injectable()

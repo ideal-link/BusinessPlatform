@@ -8,7 +8,7 @@ import type {
 import type { EventHandler, EventQuery, EventSource } from '@ideal-link/database'
 import type { AdminContext } from '../access/access.module.ts'
 import { DataAdapter, type PlatformOptions } from '../data/ports.ts'
-import { EventsPort } from '../ports.ts'
+import { EventsPort } from '../core/ports.ts'
 
 const SUBSCRIBERS = Symbol('SUBSCRIBERS')
 
@@ -98,6 +98,7 @@ export class EventsModule {
     }
     return {
       module: EventsModule,
+      global: true,
       providers: [
         { provide: SUBSCRIBERS, useValue: options.subscribers ?? {} },
         { provide: EventsPort, useClass: PlatformEvents },

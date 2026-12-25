@@ -22,8 +22,8 @@ import {
   grant,
   path,
   updateDefinition,
-} from '@ideal-link/contracts/model'
-import type { Definition, Grant } from '@ideal-link/contracts/model'
+} from '@ideal-link/contracts/enterprise'
+import type { Definition, Grant } from '@ideal-link/contracts/enterprise'
 function Editor({
   original,
   done,

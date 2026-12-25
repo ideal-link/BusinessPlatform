@@ -8,7 +8,7 @@ import type {
   Unit,
   Source,
   Report,
-} from '@ideal-link/contracts/model'
+} from '@ideal-link/contracts/enterprise'
 import { useApp, Title, Empty, Select, Modal, uid, unitName } from './shared.tsx'
 import {
   CheckCircle2,

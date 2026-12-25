@@ -1,5 +1,5 @@
 import { Injectable, Module } from '@nestjs/common'
-import { ResourcesPort } from '../ports.ts'
+import { ResourcesPort } from '../core/ports.ts'
 import type { ResourceContext } from '../access/access.module.ts'
 import type { ResourceCommand } from '@ideal-link/database'
 

@@ -3,7 +3,7 @@ import type { ReportInput } from '../ports.ts'
 import { Injectable, Module } from '@nestjs/common'
 import type { Source, Plan } from '@ideal-link/database'
 import assert from 'node:assert/strict'
-import type { PostContext } from '../access/access.module.ts'
+import type { PostContext } from '../../../access/access.module.ts'
 
 @Injectable()
 class QueryService implements QueryPort {

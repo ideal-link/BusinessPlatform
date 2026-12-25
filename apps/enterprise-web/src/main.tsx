@@ -1,4 +1,4 @@
-import { routes, type OperationName } from '@ideal-link/contracts/routes'
+import { enterpriseRoutes as routes, type OperationName } from '@ideal-link/contracts/enterprise'
 import { createRoot } from 'react-dom/client'
 import { useState, useRef, useEffect } from 'react'
 import {
@@ -25,20 +25,15 @@ import type {
   Trace,
   OrganizationCommand,
   OrgChange,
-} from '@ideal-link/contracts/model'
+} from '@ideal-link/contracts/enterprise'
 import { Organization } from './organization.tsx'
 import { Catalog, Grants } from './catalog.tsx'
 import { Workbench, ReportPage } from './operations.tsx'
 import { EventHistory } from './events.tsx'
-import { ResourcePanel } from '@ideal-link/array-designer'
+import { Inherited } from './inherited.tsx'
 import { Payments } from './payments.tsx'
-import { useApp } from './shared.tsx'
 import './style.css'
 import '@ideal-link/array-designer/style.css'
-function Inherited() {
-  const { api, jump } = useApp()
-  return <ResourcePanel scope="enterprise" api={api} selected={jump.array?.replace(/^res_/, '')} />
-}
 const icons = [
   Network,
   Blocks,

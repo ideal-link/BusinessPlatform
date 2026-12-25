@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json",
     "check": "tsc --noEmit",
     "start": "node build/src/server.js",
-    "test": "node --test build/test/*.test.js"
+    "test": "node --test build/test/*.test.js build/test/*/*.test.js"
   },
   "dependencies": {
     "@ideal-link/contracts": "workspace:*",

@@ -48,6 +48,7 @@ pnpm run demo
 | 我想做什么 | 入口 |
 | --- | --- |
 | 新建数组、设置岗位授权、演示换人交接 | [图文演示与验收](docs/demo.md) |
+| 在 LoopForge 分项目开发、设置模块权限和回归检查 | [分项目开发指南](docs/loopforge.md) |
 | 开发模块、替换数据适配器、订阅事件 | [架构与接口](docs/architecture.md) |
 | 在代码中直接调用 SDK | [到货示例](apps/api/examples/arrival.ts) · `pnpm run example:sdk` |
 | 连接 PostgreSQL、迁移已有 SQLite 数据 | [迁移与验收](docs/postgres.md) |

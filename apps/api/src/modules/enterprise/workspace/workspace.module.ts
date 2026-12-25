@@ -1,7 +1,7 @@
 import { Injectable, Module } from '@nestjs/common'
-import { actors } from '@ideal-link/contracts/model'
-import type { View } from '@ideal-link/contracts/model'
-import type { Session } from '../access/access.module.ts'
+import { actors } from '@ideal-link/contracts/enterprise'
+import type { View } from '@ideal-link/contracts/enterprise'
+import type { Session } from '../../../access/access.module.ts'
 import { WorkspacePort } from '../ports.ts'
 
 @Injectable()

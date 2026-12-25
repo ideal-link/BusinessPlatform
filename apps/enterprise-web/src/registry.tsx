@@ -4,9 +4,9 @@ import type {
   BaseRule,
   OrganizationHistory,
   OrganizationEvent,
-} from '@ideal-link/contracts/model'
+} from '@ideal-link/contracts/enterprise'
 import { Modal, Select, uid, useApp, stateCopy, Empty } from './shared.tsx'
-import { path } from '@ideal-link/contracts/model'
+import { path } from '@ideal-link/contracts/enterprise'
 type Close = { close: () => void }
 const actions: Record<string, string> = {
   create: '新增',

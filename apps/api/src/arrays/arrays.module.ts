@@ -1,4 +1,4 @@
-import { ArraysPort } from '../ports.ts'
+import { ArraysPort } from '../core/ports.ts'
 import { Injectable, Module } from '@nestjs/common'
 import { isDeepStrictEqual } from 'node:util'
 import assert from 'node:assert/strict'

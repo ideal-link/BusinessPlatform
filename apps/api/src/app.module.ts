@@ -1,29 +1,15 @@
-import { ResourcesModule } from './resources/resources.module.ts'
-import { PaymentsModule } from './payments/payments.module.ts'
+import { Module, type DynamicModule } from '@nestjs/common'
 import { EventsModule } from './events/events.module.ts'
 import type { PlatformOptions } from './data/ports.ts'
-import { Module } from '@nestjs/common'
-import type { DynamicModule } from '@nestjs/common'
 import { DataModule } from './data/data.module.ts'
 import { AccessModule } from './access/access.module.ts'
-import { OrganizationModule } from './organization/organization.module.ts'
-import { ArraysModule } from './arrays/arrays.module.ts'
-import { RecordsModule } from './records/records.module.ts'
-import { QueryModule } from './query/query.module.ts'
-import { WorkspaceModule } from './workspace/workspace.module.ts'
+import { PlatformAdminModule } from './modules/platform/platform.module.ts'
+import { ProductAdminModule } from './modules/product/product.module.ts'
+import { EnterpriseModule } from './modules/enterprise/enterprise.module.ts'
 import { PlatformService } from './platform.service.ts'
 
 @Module({
-  imports: [
-    AccessModule,
-    ResourcesModule,
-    PaymentsModule,
-    OrganizationModule,
-    ArraysModule,
-    RecordsModule,
-    QueryModule,
-    WorkspaceModule,
-  ],
+  imports: [AccessModule, PlatformAdminModule, ProductAdminModule, EnterpriseModule],
   providers: [PlatformService],
   exports: [PlatformService],
 })

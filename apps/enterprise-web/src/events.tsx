@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { EventPage, PlatformEvent } from '@ideal-link/contracts/model'
+import type { EventPage, PlatformEvent } from '@ideal-link/contracts/enterprise'
 import { Empty, useApp } from './shared.tsx'
 
 const names: Record<PlatformEvent['type'], string> = {

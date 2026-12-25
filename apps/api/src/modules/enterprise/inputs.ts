@@ -1,16 +1,7 @@
 import { z } from 'zod'
-import type { OrgChange, ResourceCommand } from '@ideal-link/database'
-import type { Org } from '@ideal-link/contracts/model'
-
-// Validate the transport shape here. Dynamic fields, references, grants and
-// version compatibility are checked by the SDK against the active policy.
-const id = z.string().min(1)
-const offset = z.number().int().nonnegative()
-const object = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
-const request = z.strictObject({ actor: id, input: z.unknown().optional() })
-export const envelope = request.extend({ op: id })
-export const routed = request
+import type { OrgChange, Org } from '@ideal-link/contracts/enterprise'
+import { id, offset, object } from '../../core/inputs.ts'
+export { empty, resource } from '../../core/inputs.ts'
 export const command = z.strictObject({
   requestId: id,
   expectedVersion: offset,
@@ -82,10 +73,6 @@ export const events = z
   })
   .optional()
 
-export const empty = z.strictObject({}).optional()
-export const resource = z.custom<ResourceCommand>(
-  (v) => object(v) && typeof v.op === 'string' && typeof v.key === 'string',
-)
 export const overview = z.strictObject({ arrayId: id, offset: offset.optional() })
 export const detail = z.strictObject({ arrayId: id, number: id })
 export const payment = fact.extend({
@@ -93,3 +80,5 @@ export const payment = fact.extend({
   expectedVersion: offset,
   definitionVersion: z.number().int().positive(),
 })
+// Legacy state and directory calls accept and ignore the optional input.
+export const ignored = z.unknown()

@@ -8,7 +8,7 @@ import type {
   Receipt,
   View,
   Unit,
-} from '@ideal-link/contracts/model'
+} from '@ideal-link/contracts/enterprise'
 import { useApp, Title, Empty, uid } from './shared.tsx'
 import './payments.css'
 

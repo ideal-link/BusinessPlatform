@@ -18,8 +18,8 @@ import {
   UserRoundX,
 } from 'lucide-react'
 import { useApp, Title, Modal, Select, Actions, uid, Avatar, Empty, readWrite } from './shared.tsx'
-import { path, assigned } from '@ideal-link/contracts/model'
-import type { OrgChange } from '@ideal-link/contracts/model'
+import { path, assigned } from '@ideal-link/contracts/enterprise'
+import type { OrgChange } from '@ideal-link/contracts/enterprise'
 import { OrganizationLog, Personnel } from './registry.tsx'
 type Mode = 'department' | 'post' | 'assign' | 'rename'
 export function Organization() {
