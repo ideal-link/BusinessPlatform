@@ -1,3 +1,4 @@
+import { registration } from './registration/service.ts'
 import { createSites, readCookie } from './sites.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -86,11 +87,22 @@ export async function installAccounts(
       `${key}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 28800 : 0}${key === 'bp_local' ? '' : '; Secure'}`,
     )
   }
+  const signup = registration(store, store.tenant, external)
+  const registrationPaths = new Set([
+    '/auth/register/config',
+    '/auth/register/verify',
+    '/auth/register',
+  ])
   const files = new Map([
     ['/account', 'index.html'],
     ['/account.css', 'style.css'],
     ['/account.js', 'app.js'],
   ])
+  if (signup) {
+    files.set('/register/', 'register/index.html')
+    files.set('/register/main.js', 'register/main.js')
+    files.set('/register/main.css', 'register/main.css')
+  }
   for (const [path, file] of files) {
     const content = await readFile(join(accountDirectory, file))
     const mime = file.endsWith('.html')
@@ -131,7 +143,7 @@ export async function installAccounts(
       return res.code(403).send({ error: '请从本站重新发起操作' })
     if (
       (files.has(route) && req.method === 'GET') ||
-      (route === '/auth/login' && req.method === 'POST')
+      ((route === '/auth/login' || registrationPaths.has(route)) && req.method === 'POST')
     )
       return
     const user = await store.session(token(req))
@@ -207,6 +219,15 @@ export async function installAccounts(
       return res.redirect('/' + target + '/')
     })
   }
+  endpoint('POST', '/auth/register/config', async () => signup?.config ?? { enabled: false })
+  function activeRegistration() {
+    if (!signup) throw new AccountError(403, '注册未开放')
+    return signup
+  }
+  endpoint('POST', '/auth/register/verify', async (req) =>
+    activeRegistration().verify(req.body, req.ip),
+  )
+  endpoint('POST', '/auth/register', async (req) => activeRegistration().register(req.body))
   endpoint('POST', '/auth/login', async (req, res) => {
     const input = z.strictObject({ login, password }).parse(req.body)
     cookie(req, res, await store.login(input.login, input.password))

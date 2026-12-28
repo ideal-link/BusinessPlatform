@@ -76,6 +76,11 @@ async function openAccount() {
   const me = await request('me')
   if (!me) {
     show('guest')
+    request('register/config', {})
+      .then((config) => {
+        if (config.enabled) show('register')
+      })
+      .catch(() => {})
     el('login').elements.login.focus()
     return
   }

@@ -57,11 +57,72 @@ async function matches(password: string, verifier?: string) {
 }
 
 export class Accounts {
+  private registrationAttempts = new Map<string, { count: number; until: number }>()
+  limitRegistration(ip: string, binding: string) {
+    const now = Date.now()
+    for (const [key, value] of this.registrationAttempts)
+      if (value.until <= now) this.registrationAttempts.delete(key)
+    for (const key of [ip, binding]) {
+      const record = this.registrationAttempts.get(key) ?? { count: 0, until: now + 300000 }
+      if (++record.count > (key === ip ? 60 : 5))
+        throw new AccountError(429, '验证频繁，请稍后重试')
+      this.registrationAttempts.set(key, record)
+    }
+  }
+  async issueGrant(binding: string, grant: string) {
+    await this.query('DELETE FROM bp_auth.registration_grants WHERE tenant=$1 AND expires<=now()')
+    await this.query(
+      `INSERT INTO bp_auth.registration_grants(tenant,binding,digest,expires)
+       VALUES($1,$2,$3,now()+interval '10 minutes')
+       ON CONFLICT(tenant,binding) DO UPDATE SET digest=excluded.digest,expires=excluded.expires`,
+      binding,
+      digest(grant),
+    )
+  }
+  async register(
+    login: string,
+    password: string,
+    binding: string,
+    grant: string,
+    profile: Buffer,
+    agreement: string,
+  ) {
+    const expired = () => new AccountError(410, '验证已失效，请重新验证')
+    const hash = digest(grant)
+    // Reject invalid grants before running scrypt. Recheck atomically on insert.
+    const valid = await this.query(
+      'SELECT 1 FROM bp_auth.registration_grants WHERE tenant=$1 AND binding=$2 AND digest=$3 AND expires>now()',
+      binding,
+      hash,
+    )
+    if (!valid.length) throw expired()
+    const result = await this.query(
+      `WITH consumed AS (
+         DELETE FROM bp_auth.registration_grants
+         WHERE tenant=$1 AND binding=$2 AND digest=$3 AND expires>now() RETURNING tenant
+       ), created AS (
+         INSERT INTO bp_auth.accounts(tenant,login,verifier,owner,roles,employee,must_change)
+         SELECT tenant,$4::text,$5,false,'{}'::text[],NULL,false FROM consumed RETURNING tenant,login
+       ), saved AS (
+         INSERT INTO bp_auth.registration_profiles(tenant,login,profile,key_version,agreement)
+         SELECT tenant,login,$6,'v1',$7 FROM created RETURNING tenant
+       )
+       INSERT INTO bp_auth.changes(tenant,subject,changed_by,action)
+       SELECT tenant,$2,'self','register' FROM saved RETURNING subject`,
+      binding,
+      hash,
+      login,
+      await encode(password),
+      profile,
+      agreement,
+    )
+    if (!result.length) throw expired()
+  }
   private pool: Pool
   private attempts = new Map<string, { count: number; until: number }>()
   constructor(
     connectionString: string,
-    private tenant: string,
+    readonly tenant: string,
   ) {
     this.pool = new PostgresPool({
       connectionString,

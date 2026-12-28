@@ -1,0 +1,51 @@
+import { chromium } from 'playwright-core'
+import { randomBytes, randomInt } from 'node:crypto'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+// Run only against the local disposable registration fixture.
+const port = Number(process.env.BP_REGISTER_TEST_PORT)
+for (const width of [1280, 375])
+  test('注册、登录、刷新和退出 ' + width, { skip: !port }, async (t) => {
+    const browser = await chromium.launch(
+      process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
+    )
+    t.after(() => browser.close())
+    const page = await browser.newPage({ viewport: { width, height: 800 } })
+    page.setDefaultTimeout(6000)
+    const phone = '139' + randomInt(10000000, 100000000)
+    const password = randomBytes(16).toString('hex')
+    await page.goto('http://127.0.0.1:' + port + '/account')
+    await page.click('#register')
+    await page.fill('#real', '测试用户')
+    await page.fill('#phone', phone)
+    await page.fill('#code', '666666')
+    await page.fill('#pwd', password)
+    await page.fill('#again', password)
+    await page.click('#personal > button')
+    await page.selectOption('#kind', '护照')
+    await page.fill('#number', 'TEST00001')
+    await page.check('#agree')
+    await page.click('#prev')
+    await page.fill('#phone', phone.slice(0, -1) + '0')
+    await page.fill('#phone', phone)
+    assert.equal(await page.inputValue('#code'), '')
+    await page.fill('#code', '666666')
+    await page.click('#personal > button')
+    await page.waitForSelector('#extra')
+    assert.equal(await page.isChecked('#agree'), false)
+    assert.equal(await page.inputValue('#number'), '')
+    await page.fill('#number', '000000200001010013')
+    await page.check('#agree')
+    await page.click('#extra .row button:last-child')
+    await page.click('#enter')
+    await page.fill('[name=login]', phone)
+    await page.fill('#login [name=password]', password)
+    await page.click('#login button')
+    await page.waitForSelector('#home')
+    await page.reload()
+    await page.waitForSelector('#home')
+    assert.equal(await page.innerText('#who'), phone)
+    await page.click('#logout')
+    await page.waitForSelector('#guest')
+  })
