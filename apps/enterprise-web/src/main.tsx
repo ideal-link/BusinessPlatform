@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { useState, useRef, useEffect } from 'react'
 import {
   Network,
+  Mail,
   PackageOpen,
   Wallet,
   ClipboardList,
@@ -33,6 +34,7 @@ import { Catalog, Grants } from './catalog.tsx'
 import { Workbench, ReportPage } from './operations.tsx'
 import { EventHistory } from './events.tsx'
 import { Inherited } from './inherited.tsx'
+import { Messages } from './messages.tsx'
 import { Matters } from './matters.tsx'
 import { Payments } from './payments.tsx'
 import './style.css'
@@ -46,9 +48,11 @@ const icons = [
   PackageOpen,
   Wallet,
   ClipboardList,
+  Mail,
 ]
 import { uid } from './shared.tsx'
 const errors: Record<string, string> = {
+  MESSAGE_NOT_FOUND: '没有找到可读取的消息，请刷新收件箱。',
   MATTER_CHECK_FAILED: '未满足本次办理的比较规则，请核对填写内容。',
   INVALID_MATTER_NO: '单号限 48 个文字、数字、下划线或短横线。',
   STALE_MATTER: '单号已用或单据已更新，请刷新并核对。',
@@ -200,9 +204,17 @@ function App() {
         {!account.demo && <a href="/account">账号中心</a>}
       </main>
     )
-  const Comp = [Organization, Catalog, Grants, Workbench, ReportPage, Inherited, Payments, Matters][
-    page
-  ]
+  const Comp = [
+    Organization,
+    Catalog,
+    Grants,
+    Workbench,
+    ReportPage,
+    Inherited,
+    Payments,
+    Matters,
+    Messages,
+  ][page]
   return (
     <ctx.Provider value={{ view, actor, jump, go, api, message, publish, changeOrg }}>
       {menu && <div className="shade" onClick={() => setMenu(false)} />}
@@ -223,7 +235,7 @@ function App() {
           </div>
         </div>
         <nav>
-          {[0, 1, 5, 2, 3, 6, 7, 4]
+          {[0, 1, 5, 2, 3, 6, 7, 8, 4]
             .filter((i) =>
               i < 3 || i === 5 ? canManage : account.demo || account.posts.length > 0,
             )

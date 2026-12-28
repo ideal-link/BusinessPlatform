@@ -11,6 +11,7 @@ export const nav = [
   '继承数组',
   '款项办理',
   '事项办理',
+  '消息中心',
 ]
 export type Jump = {
   post?: string

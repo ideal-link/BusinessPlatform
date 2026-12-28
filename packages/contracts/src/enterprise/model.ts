@@ -161,3 +161,15 @@ export type MatterDetail = {
   fields: Record<string, import('@ideal-link/database').Unit>
 }
 type OperationRows = Awaited<ReturnType<Client['listOperations']>>['rows']
+
+export type MessageEntry = {
+  id: string
+  title: string
+  body: string
+  sender: string
+  recipient: string
+  priority: 'normal' | 'urgent'
+  sentAt: string
+  readAt: string | null
+}
+export type MessagePage = { rows: MessageEntry[]; next: number | null }
