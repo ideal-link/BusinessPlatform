@@ -12,7 +12,7 @@ const postgres =
 const fixture =
   process.argv.includes('--test-fixture') &&
   process.env.PORT === '0' &&
-  /^check[a-f0-9]{20}_(browser|payments)$/.test(process.env.BP_TENANT ?? '') &&
+  /^check[a-f0-9]{20}_(browser|payments|reports)$/.test(process.env.BP_TENANT ?? '') &&
   process.env.NODE_ENV !== 'production'
 if (!postgres && process.env.NODE_ENV === 'production') throw Error('POSTGRES_URL_REQUIRED')
 const auth = postgres && !fixture ? { origin: process.env.BP_ORIGIN } : undefined

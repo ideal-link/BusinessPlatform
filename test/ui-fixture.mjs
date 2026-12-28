@@ -7,13 +7,14 @@ import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 
-export async function fixture(t) {
+export async function fixture(t, reports = false) {
   const dir = await mkdtemp(join(tmpdir(), 'gwy-ui-'))
   // Never point a test at the normal runtime's DATABASE_URL.
   const env = { ...process.env, PORT: '0', DATA_DIR: dir }
   delete env.DATABASE_URL
   if (process.env.BP_UI_PG_URL) {
     assert.match(process.env.BP_TENANT ?? '', /^check[a-f0-9]{20}_(browser|payments)$/)
+    if (reports) env.BP_TENANT = process.env.BP_TENANT.replace(/_payments$/, '_reports')
     env.DATABASE_URL = process.env.BP_UI_PG_URL
     env.BP_SEED_DEMO = '1'
   }

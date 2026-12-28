@@ -258,3 +258,82 @@ test(
     }
   },
 )
+
+test('经营取数组合消息数组，跨部门查看已读率并切换岗位统计', { timeout: 95000 }, async (t) => {
+  const { page, click, capture, choose, url, errors } = await fixture(t, true)
+  const actor = (label) => choose('切换演示身份', label)
+  const expand = () => page.locator('summary').filter({ hasText: '消息收发与阅读' }).click()
+  const saved = () => page.getByText(/经营取数授权已保存/).waitFor()
+  const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value)
+  try {
+    for (const [path, submit] of [
+      ['/platform/', '发布并授权公务侯'],
+      ['/product/', '授权企业取数'],
+    ]) {
+      await page.goto(url + path)
+      await expand()
+      await fill('最少人数', '1')
+      await click(submit)
+      await saved()
+    }
+    await page.goto(url)
+    await click('继承数组')
+    await expand()
+    await choose('总经理取数权限', '仅统计')
+    await choose('总经理取数范围', '全企业')
+    await capture('report-grants')
+    await click('保存取数岗位')
+    await saved()
+    await click('消息中心')
+    await actor('刘佳 · 人事专员')
+    for (const [receiver, priority] of [
+      ['林晓', '紧急'],
+      ['周宁', '普通'],
+      ['张敏', '普通'],
+    ]) {
+      await click('写消息')
+      await choose('收件人', receiver)
+      await choose('优先级', priority)
+      await fill('标题', '请核对资料' + receiver)
+      await fill('正文', '仅供本人查阅')
+      await click('发送消息')
+      await page
+        .locator('.mail-item')
+        .filter({ hasText: '请核对资料' + receiver })
+        .waitFor()
+    }
+    await actor('林晓 · 材料员')
+    await page.locator('.mail-item').filter({ hasText: '请核对资料林晓' }).click()
+    await page.getByText(/已读于/).waitFor()
+    await click('关闭')
+    await actor('李明远 · 总经理')
+    await click('经营取数')
+    await choose('数据来源', '消息收发与阅读 · 发送量')
+    const table = page.getByRole('table', { name: '组合统计' })
+    await table.getByText('50.0%', { exact: true }).waitFor()
+    assert.match(await table.innerText(), /工程项目部/)
+    assert.doesNotMatch(await page.locator('main').innerText(), /仅供本人查阅|请核对资料|查看明细/)
+    await capture('report-departments')
+    await choose('分组方式', '部门和岗位')
+    await table.getByText('工程项目部 / 材料员', { exact: true }).waitFor()
+    await choose('筛选部门', '工程项目部')
+    await table.getByText('财务管理部 / 财务会计', { exact: true }).waitFor({ state: 'detached' })
+    await choose('筛选部门', '全部部门')
+    await choose('分组方式', '岗位')
+    await table.getByText('材料员', { exact: true }).waitFor()
+    await choose('优先级', '紧急')
+    await table.getByText('100.0%', { exact: true }).waitFor()
+    assert.doesNotMatch(await table.innerText(), /财务会计|安全员/)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await capture('report-mobile')
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      '手机页面出现横向溢出',
+    )
+    assert.deepEqual(errors, [])
+  } catch (e) {
+    console.log(errors, (await page.locator('body').innerText()).slice(-700))
+    await capture('report-error')
+    throw e
+  }
+})

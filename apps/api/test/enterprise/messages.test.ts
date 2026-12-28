@@ -14,7 +14,6 @@ import Message from '../../src/modules/enterprise/messages/schemas/message.schem
 
 test('消息中心从旧版数据升级，按本人收发、幂等、已读与重新启动', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'bp-inbox-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
   const postgresUrl = process.env.BP_HTTP_PG_URL
   if (postgresUrl) assert.match(process.env.BP_TEST_PREFIX ?? '', /^check[a-f0-9]{20}$/)
   const tenant = postgresUrl ? process.env.BP_TEST_PREFIX + '_messages' : 'demo'
@@ -39,12 +38,39 @@ test('消息中心从旧版数据升级，按本人收发、幂等、已读与�
     recipient_name: '林晓',
     subject: '早班安排',
     body: '明天九点集合',
-    read_at: '2026-12-22T09:00:00.000Z',
+    read_at: '2010-12-22T09:00:00.000Z',
   })
   await legacy.close()
+  const migrated = await openDatabase({
+    ...target,
+    organization: initial(),
+    resume: true,
+    schemas: { models: registrations, mode: 'apply' },
+  })
+  try {
+    const [history] = await migrated
+      .forActor({ userId: 'wang', postId: 'manager' })
+      .model(binding.owner, Message)
+      .list({ id: old.id })
+    assert.equal(history.delivered_department, 'project')
+    assert.equal(history.delivered_post, 'buyer')
+    assert.equal(history.delivered_origin, 'history')
+    assert.equal(history.sent_post, 'manager')
+    assert.equal(history.sent_origin, 'history')
+    assert.equal(history.opened_post, null)
+    assert.equal(history.updated_at, old.updated_at)
+  } finally {
+    await migrated.close()
+  }
   const options = postgresUrl ? { postgres: { tenant, postgresUrl } } : {}
   let app = await startServer(directory, 0, options)
-  t.after(() => app.close())
+  t.after(async () => {
+    try {
+      await app.close()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
   type Op = 'messageList' | 'messageSend' | 'messageRead'
   async function call(op: Op, actor: string, input: object, error?: string) {
     const r = await fetch((await app.getUrl()) + routes[op], {
