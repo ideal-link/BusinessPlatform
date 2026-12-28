@@ -6,6 +6,7 @@ import {
   Network,
   PackageOpen,
   Wallet,
+  ClipboardList,
   Blocks,
   ShieldCheck,
   ClipboardPlus,
@@ -32,6 +33,7 @@ import { Catalog, Grants } from './catalog.tsx'
 import { Workbench, ReportPage } from './operations.tsx'
 import { EventHistory } from './events.tsx'
 import { Inherited } from './inherited.tsx'
+import { Matters } from './matters.tsx'
 import { Payments } from './payments.tsx'
 import './style.css'
 import '@ideal-link/array-designer/style.css'
@@ -43,13 +45,15 @@ const icons = [
   ChartNoAxesCombined,
   PackageOpen,
   Wallet,
+  ClipboardList,
 ]
 import { uid } from './shared.tsx'
 const errors: Record<string, string> = {
+  MATTER_CHECK_FAILED: '未满足本次办理的比较规则，请核对填写内容。',
+  INVALID_MATTER_NO: '单号限 48 个文字、数字、下划线或短横线。',
   STALE_MATTER: '单号已用或单据已更新，请刷新并核对。',
   OVER_REQUESTED: '核定金额不能超过申请金额',
   PAYMENT_MISMATCH: '实付金额须与核定金额一致',
-  INVALID_MATTER_NO: '单号仅支持字母、中文、数字、下划线和连字符',
   INVALID_PAYMENT_TIME: '请检查本机时间，打款时间须在复核后且不晚于当前时间',
   ACTION_FORBIDDEN: '该岗位没有此操作权限',
   INVALID_CENTS: '金额应为正数且最多两位小数',
@@ -135,7 +139,7 @@ function App() {
         ? actor
         : !account.demo
           ? roster.current[0]?.id
-          : p === 3 || p === 6
+          : p === 3 || p === 6 || p === 7
             ? 'lin/buyer'
             : 'wang/manager')
     const next =
@@ -196,7 +200,9 @@ function App() {
         {!account.demo && <a href="/account">账号中心</a>}
       </main>
     )
-  const Comp = [Organization, Catalog, Grants, Workbench, ReportPage, Inherited, Payments][page]
+  const Comp = [Organization, Catalog, Grants, Workbench, ReportPage, Inherited, Payments, Matters][
+    page
+  ]
   return (
     <ctx.Provider value={{ view, actor, jump, go, api, message, publish, changeOrg }}>
       {menu && <div className="shade" onClick={() => setMenu(false)} />}
@@ -217,7 +223,7 @@ function App() {
           </div>
         </div>
         <nav>
-          {[0, 1, 5, 2, 3, 6, 4]
+          {[0, 1, 5, 2, 3, 6, 7, 4]
             .filter((i) =>
               i < 3 || i === 5 ? canManage : account.demo || account.posts.length > 0,
             )

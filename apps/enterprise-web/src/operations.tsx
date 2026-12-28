@@ -24,7 +24,7 @@ import {
 const date = (s: string) => new Date(s).toLocaleString('zh-CN', { hour12: false })
 export function Workbench() {
   const { view, jump, actor, api, go } = useApp()
-  const choices = view.arrays.filter((a) => a.actions.submit)
+  const choices = view.arrays.filter((a) => a.independent && a.actions.submit)
   const [arr, pick] = useState(jump.array ?? ''),
     [receipt, setReceipt] = useState<Receipt>(),
     [saving, setSaving] = useState(false)
@@ -207,6 +207,11 @@ export function ReportPage() {
   const [picked, pick] = useState(jump.array ?? '')
   const cur = arrs.find((a) => a.id === picked) ?? arrs[0]
   const matter = cur?.matter
+  const payment =
+    matter &&
+    view.arrays.some(
+      (a) => a.address.array.id === cur.id && a.address.array.definition === 'payment',
+    )
   const base = cur?.kind === 'base'
   const link = (key: string, value: unknown) =>
     view.references[key]?.find((r) => r.id === value)?.name ?? String(value)
@@ -280,7 +285,7 @@ export function ReportPage() {
   function apply(e: FormEvent) {
     e.preventDefault()
     const absent = ['present', 'missing'].includes(op)
-    const num = field && ['integer', 'minutes'].includes(cur.fields[field].type)
+    const num = field && ['integer', 'minutes'].includes(cur.fields[field]?.type)
     if (field && !absent && !val.trim()) return
     filter(
       field
@@ -305,8 +310,8 @@ export function ReportPage() {
       title="经营取数"
       sub="只展示当前岗位可读的数元。点击明细追溯原始动作，点击数元名查看历次定义。"
     >
-      <button onClick={() => go(matter ? 6 : 3, { actor, array: arrayId })}>
-        {matter ? '款项办理' : '岗位录入'}
+      <button onClick={() => go(matter ? (payment ? 6 : 7) : 3, { actor, array: arrayId })}>
+        {matter ? (payment ? '款项办理' : '事项办理') : '岗位录入'}
         <ArrowUpRight />
       </button>
     </Title>
@@ -367,7 +372,10 @@ export function ReportPage() {
                     ? []
                     : ([
                         ...(matter
-                          ? [['$number', '单号']]
+                          ? [
+                              ['$number', '单号'],
+                              ['$state', '办理状态'],
+                            ]
                           : [
                               ['$user', '经办人'],
                               ['$day', '日期'],
@@ -382,7 +390,7 @@ export function ReportPage() {
           </div>
           {matter && (
             <p className="tip">
-              每个单号按当前值统计一次，金额单位为分。点击单号查看完整办理过程。
+              每个单号按当前值统计一次。{payment && '金额单位为分。'}点击单号查看完整办理过程。
             </p>
           )}
           {base && (
@@ -417,7 +425,11 @@ export function ReportPage() {
           <form className="row controls filters" onSubmit={apply}>
             <Select
               label="筛选数元"
-              items={[['', '选择筛选数元'], ...items]}
+              items={[
+                ['', '选择筛选数元'],
+                ...(matter && !payment ? [['$state', '办理状态'] as [string, string]] : []),
+                ...items,
+              ]}
               value={field}
               onChange={(f) => {
                 fieldPick(f)
@@ -518,7 +530,9 @@ export function ReportPage() {
             </section>
             <section className="panel">
               <div className="tools row spread">
-                <h2>{base ? '组织明细' : matter ? '款项明细' : '原始记录'}</h2>
+                <h2>
+                  {base ? '组织明细' : matter ? (payment ? '款项明细' : '事项明细') : '原始记录'}
+                </h2>
                 <small>第 {1 + offset / 15} 页</small>
               </div>
               <div className="scroll">
@@ -529,6 +543,7 @@ export function ReportPage() {
                         <>
                           <th>{matter ? '更新时间' : '登记时间'}</th>
                           <th>{matter ? '单号' : '经办人'}</th>
+                          {matter && !payment && <th>状态</th>}
                         </>
                       )}
                       {keys.map((k) => (
@@ -566,7 +581,12 @@ export function ReportPage() {
                           base
                             ? undefined
                             : matter
-                              ? () => go(6, { actor, number: String(r.$number) })
+                              ? () =>
+                                  go(payment ? 6 : 7, {
+                                    actor,
+                                    array: arrayId,
+                                    number: String(r.$number),
+                                  })
                               : () => detailFor(r.$event)
                         }
                       >
@@ -574,6 +594,7 @@ export function ReportPage() {
                           <>
                             <td>{date(String(matter ? r.$lastAt : r.$at))}</td>
                             <td>{matter ? r.$number : getName(r.$user)}</td>
+                            {matter && !payment && <td>{r.$state}</td>}
                           </>
                         )}
                         {keys.map((k) => (

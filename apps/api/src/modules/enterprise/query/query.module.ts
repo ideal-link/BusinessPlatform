@@ -20,7 +20,7 @@ class QueryService implements QueryPort {
       select: base
         ? Object.keys(entry.fields)
         : entry.matter
-          ? ['$number', '$lastAt', '$definitionVersion', ...Object.keys(entry.fields)]
+          ? ['$number', '$lastAt', '$state', '$definitionVersion', ...Object.keys(entry.fields)]
           : ['$at', '$user', '$operatorPost', '$definitionVersion', ...Object.keys(entry.fields)],
       limit: 15,
       offset,

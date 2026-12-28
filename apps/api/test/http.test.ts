@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { FastifyInstance } from 'fastify'
@@ -315,6 +315,7 @@ test('三级继承和实付，岗位权限、幂等、换版、重启、汇总�
   await restart()
   const director = 'li/director'
   const detail = (await run('paymentDetail', director, matter)).value
+  assert.deepEqual((await run('matterDetail', director, matter)).value, detail)
   assert.equal(detail.matter.values.proof, 'P001')
   assert.equal(detail.matter.values.project, '杭州一期')
   assert.equal(detail.fields.project.label, '项目名称')
@@ -357,4 +358,183 @@ test('三级继承和实付，岗位权限、幂等、换版、重启、汇总�
   assert.equal((await run('enterpriseCatalog', admin)).value.items[0].active, false)
   await change('platform', 8, grant)
   assert.deepEqual((await run('paymentDetail', director, matter)).value, detail)
+})
+
+test('同一份请假配置贯穿三级发布、两条审批分支、跨版续办和经营取数', async (t) => {
+  const { run, send, restart } = await fixture(t)
+  const template = JSON.parse(
+    await readFile(
+      new URL('../../../platform-admin/src/templates/leave.json', import.meta.url),
+      'utf8',
+    ),
+  )
+  const director = 'li/director'
+  const key = 'time_off',
+    arrayId = 'res_' + key
+  const grant = {
+    op: 'grant',
+    target: 'gongwuhou',
+    actions: Object.keys(template.workflow),
+    extend: true,
+  }
+  const publish = {
+    op: 'publish',
+    sourceVersion: 1,
+    label: template.label,
+    fields: {},
+    required: [],
+  }
+  let revision = 0
+  async function change(scope: 'platform' | 'product' | 'enterprise', cmd: object) {
+    const actor = { platform: 'platform-admin', product: 'product-admin', enterprise: admin }[scope]
+    const res = await run(`${scope}Change`, actor, {
+      key,
+      ...cmd,
+      revision,
+      requestId: 'cfg_' + revision,
+    })
+    assert.equal(res.value, ++revision)
+  }
+  async function deny(op: OperationName, actor: string, input: object, error: string) {
+    const result = await send(routes[op], { actor, input })
+    assert.equal(result.status, 400, JSON.stringify(result.body))
+    assert.equal(result.body.error, error)
+  }
+  await change('platform', { ...publish, ...template, sourceVersion: 0 })
+  await change('platform', grant)
+  await deny(
+    'productChange',
+    'product-admin',
+    { ...publish, key, revision, requestId: 'override', workflow: template.workflow },
+    'INVALID_RESOURCE',
+  )
+  await change('product', publish)
+  await change('product', { ...grant, target: 'ideal' })
+  const bind = {
+    ...publish,
+    organizationVersion: 1,
+    assignments: { apply: 'buyer', approve: 'manager', reject: 'manager', close: 'buyer' },
+    readers: ['director'],
+  }
+  await change('enterprise', bind)
+  const matter = { arrayId, number: 'QJ-01' }
+  const values = {
+    category: '年假',
+    start_day: '2026-12-21',
+    end_day: '2026-12-23',
+    requested_days: 3,
+    reason: '家庭安排',
+  }
+  const order = {
+    ...matter,
+    definitionVersion: 1,
+    requestId: 'req1',
+    action: 'apply',
+    expectedVersion: 0,
+    values,
+  }
+  const operate = async (actor: string, cmd: object) =>
+    (await run('matterOperate', actor, cmd)).value
+  await deny(
+    'matterOperate',
+    buyer,
+    { ...order, values: { ...values, end_day: '2026-12-20' } },
+    'MATTER_CHECK_FAILED',
+  )
+  await deny(
+    'matterOperate',
+    buyer,
+    { ...order, values: { ...values, category: '其他' } },
+    'INVALID_ENUM_VALUE',
+  )
+  await deny(
+    'matterOperate',
+    buyer,
+    { ...order, values: { ...values, approved_days: 2 } },
+    'UNIT_WRITE_FORBIDDEN',
+  )
+  await deny(
+    'record',
+    buyer,
+    { arrayId, action: 'apply', values, requestId: 'no_number' },
+    'WRONG_RECORD_MODE',
+  )
+  const started = await operate(buyer, order)
+  assert.equal(started.state, '待审批')
+  assert.deepEqual(await operate(buyer, order), started)
+  await deny('matterOperate', buyer, { ...order, number: 'QJ-02' }, 'REQUEST_CONFLICT')
+  const approve = {
+    ...order,
+    action: 'approve',
+    requestId: 'review1',
+    expectedVersion: 1,
+    values: { approved_days: 2 },
+  }
+  const close = { ...approve, action: 'close', requestId: 'end1', values: {} }
+  await deny('matterOperate', buyer, approve, 'ACTION_FORBIDDEN')
+  await deny('matterOperate', buyer, close, 'INVALID_TRANSITION')
+  await deny(
+    'matterOperate',
+    manager,
+    { ...approve, values: { approved_days: 4 } },
+    'MATTER_CHECK_FAILED',
+  )
+  await deny('matterDetail', 'zhou/safety', matter, 'ARRAY_FORBIDDEN')
+  await change('enterprise', {
+    ...bind,
+    organizationVersion: 2,
+    fields: { note: { label: '交接说明', type: 'text', max: 50 } },
+    required: ['note'],
+  })
+  await restart()
+  await deny('matterOperate', manager, { ...approve, definitionVersion: 2 }, 'STALE_DEFINITION')
+  assert.equal((await operate(manager, approve)).state, '待销假')
+  await deny('matterOperate', manager, { ...approve, requestId: 'dup' }, 'STALE_MATTER')
+  assert.equal((await operate(buyer, { ...close, expectedVersion: 2 })).state, '已销假')
+  await deny(
+    'matterOperate',
+    buyer,
+    { ...close, requestId: 'closed', expectedVersion: 3 },
+    'INVALID_TRANSITION',
+  )
+  const detail = (await run('matterDetail', director, matter)).value
+  assert.equal(detail.matter.address.post.id, 'buyer')
+  assert.equal(detail.matter.address.array.version, 1)
+  assert.equal(detail.matter.values.approved_days, 2)
+  assert.equal(detail.fields.note, undefined)
+  assert.deepEqual(
+    detail.events.map((e: { operator: { user: { id: string } } }) => e.operator.user.id),
+    ['lin', 'wang', 'lin'],
+  )
+  assert.deepEqual(detail.events[2].changes, {})
+  const second = { ...order, requestId: 'req2', number: 'QJ-02', definitionVersion: 2 }
+  await deny('matterOperate', buyer, second, 'MISSING_UNIT')
+  await operate(buyer, { ...second, values: { ...values, note: '已交接' } })
+  const reject = { ...second, requestId: 'review2', action: 'reject', expectedVersion: 1 }
+  await deny('matterOperate', manager, { ...reject, values: {} }, 'MISSING_UNIT')
+  assert.equal(
+    (await operate(manager, { ...reject, values: { rejection: '调整日期' } })).state,
+    '已驳回',
+  )
+  const report = (await run('report', director, { arrayId, measure: 'requested_days' })).value
+  assert.equal(report.totals.rows[0].records, 2)
+  assert.equal(report.totals.rows[0].total, 6)
+  assert.equal(report.rows.rows[0].$state, '已销假')
+  assert.equal(report.rows.rows[1].rejection, '调整日期')
+  const filtered = async (value: string) =>
+    (
+      await run('report', director, {
+        arrayId,
+        measure: 'approved_days',
+        where: [{ field: '$state', op: 'eq', value }],
+      })
+    ).value
+  assert.equal((await filtered('待审批')).rows.rows.length, 0)
+  assert.equal((await filtered('已销假')).totals.rows[0].total, 2)
+  await change('platform', { op: 'revoke', target: 'gongwuhou' })
+  await deny('matterDetail', director, matter, 'ARRAY_FORBIDDEN')
+  await deny('matterOperate', buyer, order, 'ARRAY_FORBIDDEN')
+  await deny('report', director, { arrayId }, 'ARRAY_FORBIDDEN')
+  await change('platform', grant)
+  assert.deepEqual((await run('matterDetail', director, matter)).value, detail)
 })

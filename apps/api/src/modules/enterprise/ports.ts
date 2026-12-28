@@ -1,6 +1,6 @@
 import type {
   Command,
-  PaymentCommand,
+  MatterCommand,
   Operation,
   OrganizationCommand,
   Receipt,
@@ -11,7 +11,7 @@ import type { AdminContext, PostContext, Session } from '../../access/access.mod
 import type { AdminData } from '../../data/ports.ts'
 import type {
   PaymentOverview,
-  PaymentDetail,
+  MatterDetail,
   Preview,
   Report,
   View,
@@ -52,9 +52,11 @@ export abstract class PaymentsPort {
     ctx: PostContext,
     input: { arrayId: string; offset?: number },
   ): Promise<PaymentOverview>
+}
+export abstract class MattersPort {
   abstract detail(
     ctx: PostContext,
     input: { arrayId: string; number: string },
-  ): Promise<PaymentDetail>
-  abstract operate(ctx: PostContext, command: PaymentCommand): Promise<Receipt>
+  ): Promise<MatterDetail>
+  abstract operate(ctx: PostContext, command: MatterCommand): Promise<Receipt>
 }

@@ -10,6 +10,7 @@ import type {
 
 // Only data contracts cross the browser boundary. Never export an SDK handle.
 export type {
+  MatterCommand,
   PaymentCommand,
   BaseKind,
   BaseRule,
@@ -153,7 +154,8 @@ export type PaymentOverview = {
   totals: Awaited<ReturnType<Client['paymentTotals']>>
   entries: Awaited<ReturnType<Client['listOperations']>>
 }
-export type PaymentDetail = {
+export type PaymentDetail = MatterDetail
+export type MatterDetail = {
   matter: Awaited<ReturnType<Client['getMatter']>>
   events: OperationRows
   fields: Record<string, import('@ideal-link/database').Unit>

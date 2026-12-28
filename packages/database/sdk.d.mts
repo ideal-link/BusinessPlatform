@@ -68,12 +68,21 @@ export interface Unit {
   retired?: boolean;
 }
 type Inputs = { write: string[]; required?: string[] };
+export type WorkflowStep = {
+  label: string;
+  from: string | null;
+  to: string;
+  write: string[];
+  checks?: { left: string; op: 'lte' | 'gte' | 'eq'; right: string }[];
+};
+export type Workflow = Record<string, WorkflowStep>;
 export interface Definition {
+  kind?: 'matter';
   key: string;
   version: number;
   label: string;
   fields: Record<string, Unit>;
-  actions: Record<string, Inputs & { label: string }>;
+  actions: Record<string, Inputs & { label: string } & Partial<WorkflowStep>>;
 }
 export interface Grant {
   read: string[];
@@ -121,7 +130,8 @@ export interface Command {
   definitionVersion?: number;
   values: Record<string, string | number | { amount: number; unit: 'min' | 'h' }>;
 }
-export interface PaymentCommand extends Command {
+export type PaymentCommand = MatterCommand;
+export interface MatterCommand extends Command {
   number: string;
   expectedVersion: number;
 }
@@ -235,7 +245,7 @@ export interface Client {
     }[]
   >;
   recordFact(command: Command): Promise<Receipt>;
-  operate(command: PaymentCommand): Promise<Receipt>;
+  operate(command: MatterCommand): Promise<Receipt>;
   getMatter(
     arrayId: string,
     number: string,
@@ -263,6 +273,7 @@ export type RequestContext = RequestIds &
 export type ResourceScope = 'platform' | 'product' | 'enterprise';
 export type ResourceGrant = { target: string; active: boolean; actions: string[]; extend: boolean };
 export type ResourceRelease = {
+  workflow?: Workflow;
   version: number;
   sourceVersion: number;
   lineage: Partial<Record<ResourceScope, number>>;
@@ -299,6 +310,7 @@ export type ResourceCatalog = {
 export type ResourceCommand = { key: string; requestId: string; revision: number } & (
   | {
       op: 'publish';
+      workflow?: Workflow;
       label: string;
       sourceVersion: number;
       fields: Record<string, Unit>;

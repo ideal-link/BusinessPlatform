@@ -58,6 +58,19 @@ function compare(old, next) {
     assert.equal(next.version, 1, 'INITIAL_DEFINITION_VERSION');
     return;
   }
+  assert.equal(old.kind, next.kind, 'ARRAY_MIGRATION_REQUIRED');
+  if (old.kind === 'matter') {
+    for (const [key, rule] of Object.entries(old.actions)) {
+      const replacement = next.actions[key];
+      assert.ok(
+        replacement &&
+          rule.from === replacement.from &&
+          rule.to === replacement.to &&
+          rule.write.every((k) => replacement.write.includes(k)),
+        'ARRAY_MIGRATION_REQUIRED',
+      );
+    }
+  }
   for (const [key, field] of Object.entries(old.fields)) {
     const replacement = next.fields[key];
     assert.ok(

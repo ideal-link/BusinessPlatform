@@ -4,6 +4,7 @@ import { only, factValues } from './facts.mjs';
 import { rowsFor, isPostgres } from './sql.mjs';
 import { createQueries } from './query.mjs';
 import { identifier, instant } from '../organization.mjs';
+import { nextState, checkValues } from './workflow.mjs';
 import { payment } from './payment.mjs';
 import { ARRAY, ACTION, CHANGE } from './models.mjs';
 
@@ -269,7 +270,10 @@ export function createOperations({
           event_key: requestId,
           ...version,
           unit_key: key,
-          delta: JSON.stringify({ before: before?.[key] ?? null, after: value }),
+          delta: JSON.stringify({
+            before: (projection?.priorValues ?? before)?.[key] ?? null,
+            after: value,
+          }),
         },
         tx,
       );
@@ -293,6 +297,49 @@ export function createOperations({
     return publicResult(event);
   }
 
+  const latest = { orderBy: [{ field: 'sequence_no', order: 'desc' }] };
+  async function head(spec, matter, tx) {
+    if (spec.object) return one(spec.object, matter, tx);
+    const row = await one(ACTION, matter, tx, latest);
+    return (
+      row && {
+        state: row.state,
+        sequence_no: row.sequence_no,
+        last_at: row.happened_at,
+        last_event: row.name,
+        owner_address: row.owner_address,
+      }
+    );
+  }
+
+  // A configured workflow is acyclic. Each action can change each unit
+  // at most once, so this bounded read replaces one round trip per field.
+  async function latestValues(matter, keys, version, tx) {
+    const values = Object.fromEntries(keys.map((k) => [k, null]));
+    if (!keys.length || !version) return values;
+    const rows = await find(
+      CHANGE,
+      { ...matter, unit_key: { $in: keys }, sequence_no: { $lte: version } },
+      tx,
+      {
+        ...latest,
+        limit: keys.length * version,
+      },
+    );
+    for (const row of rows) values[row.unit_key] ??= JSON.parse(row.delta).after;
+    return values;
+  }
+
+  async function unitAt(matter, key, version, tx) {
+    const change = await one(
+      CHANGE,
+      { ...matter, unit_key: key, sequence_no: { $lte: version } },
+      tx,
+      latest,
+    );
+    return change ? JSON.parse(change.delta).after : null;
+  }
+
   async function submit(actor, cmd, independent, request) {
     const keys = ['arrayId', 'requestId', 'action', 'values', 'definitionVersion'];
     if (!independent) keys.push('number', 'expectedVersion');
@@ -300,7 +347,7 @@ export function createOperations({
     const current = session(actor);
     const grant = allowed(current, cmd.arrayId);
     const { identity } = current;
-    const { spec, transition } = grant.model;
+    const { spec, transition, columns } = grant.model;
     assert.equal(!!grant.model.independent, independent, 'WRONG_RECORD_MODE');
     const { action, requestId, expectedVersion, values } = cmd;
     assert.ok(grant.actions.includes(action), 'ACTION_FORBIDDEN');
@@ -359,7 +406,7 @@ export function createOperations({
         );
       }
       const matter = { org_array_id: grant.id, matter_no: cmd.number };
-      const before = await one(spec.object, matter, tx);
+      const before = await head(spec, matter, tx);
       assert.equal(before?.sequence_no ?? 0, expectedVersion, 'STALE_MATTER');
       if (before) assert.ok(now >= before.last_at, 'CLOCK_REVERSED');
       const address = before ? JSON.parse(before.owner_address) : grant.address;
@@ -368,43 +415,47 @@ export function createOperations({
         before && address.array.version !== spec.version
           ? (await definitionsAt([address], tx)).get(grant.id + '/' + address.policy)
           : spec;
-      assert.ok(only(values, pinned.actions[action].write), 'INVALID_UNITS');
+      const state = nextState(pinned, action, before);
+      const rule = pinned.actions[action];
+      assert.ok(only(values, rule.write), 'INVALID_UNITS');
+      const sequence_no = expectedVersion + 1;
       const core = {},
         extra = {};
       for (const [key, value] of Object.entries(values)) {
-        if (Object.hasOwn(payment.fields, key)) core[key] = value;
+        if (columns && Object.hasOwn(columns, key)) core[key] = value;
         else extra[key] = value;
       }
-      const changes = transition(before, action, core, now);
-      // Extensions are single-write fields. Keep them out of the sealed projection.
-      const additions = factValues({ ...grant, model: { spec: pinned } }, action, extra, true);
-      const state = spec.actions[action].to;
-      const sequence_no = expectedVersion + 1;
-      const projection = { ...changes, state, sequence_no, last_at: now, last_event: requestId };
-      if (before) await db.update(spec.object, { id: before.id, ...projection }, tx);
-      else
-        await db.insert(
-          spec.object,
-          { name: grant.id + '/' + cmd.number, ...matter, ...location(address), ...projection },
-          tx,
-        );
+      if (!spec.object && !before) assert.ok(Object.keys(values).length, 'EMPTY_FACT');
+      const native = transition?.(before, action, core, now) ?? {};
+      const changes = {
+        ...native,
+        ...factValues({ ...grant, model: { spec: pinned } }, action, extra, true),
+      };
+      let priorValues;
+      if (spec.object) {
+        // Only a trusted built-in can have a projection. Configuration never supplies table names.
+        const projection = { ...native, state, sequence_no, last_at: now, last_event: requestId };
+        if (before) await db.update(spec.object, { id: before.id, ...projection }, tx);
+        else
+          await db.insert(
+            spec.object,
+            { name: grant.id + '/' + cmd.number, ...matter, ...location(address), ...projection },
+            tx,
+          );
+      } else {
+        const keys = new Set([...Object.keys(changes), ...(rule.checks ?? []).map((c) => c.right)]);
+        priorValues = await latestValues(matter, [...keys], expectedVersion, tx);
+        for (const key of Object.keys(changes))
+          if (priorValues[key] === changes[key]) delete changes[key];
+        checkValues(rule.checks, priorValues, changes);
+      }
 
-      return append(
-        tx,
-        request,
-        current,
-        grant,
-        cmd,
-        fingerprint,
-        now,
-        address,
-        { ...changes, ...additions },
-        {
-          before,
-          state,
-          sequence_no,
-        },
-      );
+      return append(tx, request, current, grant, cmd, fingerprint, now, address, changes, {
+        before,
+        priorValues,
+        state,
+        sequence_no,
+      });
     });
   }
 
@@ -413,13 +464,13 @@ export function createOperations({
     assert.ok(!grant.model.independent, 'WRONG_RECORD_MODE');
     assert.ok(grant.read.length, 'ARRAY_FORBIDDEN');
     const matter = { org_array_id: arrayId, matter_no: number(matterNo) };
-    const row = await one(grant.model.spec.object, matter, options);
+    const row = await head(grant.model.spec, matter, options);
     assert.ok(row, 'MATTER_NOT_FOUND');
     const address = JSON.parse(row.owner_address);
     const values = {};
-    if (version === undefined) {
+    if (version === undefined && grant.model.columns) {
       for (const k of grant.read) {
-        if (Object.hasOwn(payment.fields, k)) values[k] = row[k] ?? null;
+        if (Object.hasOwn(grant.model.columns, k)) values[k] = row[k] ?? null;
         else {
           const change = await one(CHANGE, { ...matter, unit_key: k }, options);
           values[k] = change ? JSON.parse(change.delta).after : null;
@@ -435,22 +486,24 @@ export function createOperations({
         values,
       };
     }
+    if (version === undefined) version = row.sequence_no;
     assert.ok(
       Number.isSafeInteger(version) && version > 0 && version <= row.sequence_no,
       'INVALID_VERSION',
     );
     const snapshot = await one(ACTION, { ...matter, sequence_no: version }, options);
     assert.ok(snapshot, 'MISSING_EVENT');
+    if (!grant.model.columns) {
+      return {
+        ...publicResult(snapshot),
+        address,
+        values: await latestValues(matter, grant.read, version, options),
+      };
+    }
     // Reconstruct each currently authorized unit from its last change, without
     // materializing all versions or relying on a historical role's permissions.
     for (const key of grant.read) {
-      const change = await one(
-        CHANGE,
-        { ...matter, unit_key: key, sequence_no: { $lte: version } },
-        options,
-        { orderBy: [{ field: 'sequence_no', order: 'desc' }] },
-      );
-      values[key] = change ? JSON.parse(change.delta).after : null;
+      values[key] = await unitAt(matter, key, version, options);
     }
     return { ...publicResult(snapshot), address, values };
   }

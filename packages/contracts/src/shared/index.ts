@@ -2,6 +2,7 @@ import type { RequestIds } from '@ideal-link/database'
 
 // Type-only SDK boundary for all three browser clients.
 export type {
+  Workflow,
   ResourceCommand,
   ResourceCatalog,
   ResourceScope,

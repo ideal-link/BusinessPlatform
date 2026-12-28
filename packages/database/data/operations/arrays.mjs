@@ -25,8 +25,8 @@ function narrow(grant, parent, model) {
   // arrays require explicit, independent read/write lists at every level.
   const available = [...new Set(grant.actions.flatMap((a) => spec.actions[a].write))];
   const write =
-    !independent && grant.write === undefined
-      ? available.filter((k) => Object.hasOwn(payment.fields, k))
+    model.columns && grant.write === undefined
+      ? available.filter((k) => Object.hasOwn(model.columns, k))
       : grant.write;
   assert.ok(
     distinct(write) && write.every((k) => parent.write.includes(k) && available.includes(k)),
@@ -34,9 +34,12 @@ function narrow(grant, parent, model) {
   );
   for (const action of grant.actions) {
     const rule = spec.actions[action];
-    if (independent) {
+    if (independent || spec.kind === 'matter') {
       assert.ok(
         (rule.required ?? []).every((k) => write.includes(k)) &&
+          (rule.checks ?? []).every(
+            ({ right }) => rule.write.includes(right) || grant.read.includes(right),
+          ) &&
           (!rule.write.length || rule.write.some((k) => write.includes(k))),
         'MISSING_ACTION_UNITS',
       );

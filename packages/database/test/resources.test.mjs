@@ -201,3 +201,84 @@ test('上级缩小权限立即作用于下游，配置提交失败时目录、�
   await send('product', revoke('builder'));
   assert.deepEqual(await actions(), []);
 });
+
+test('自定义事项不依赖动作名和字段名，拒绝破损流程，按版本还原修改前的值', async (t) => {
+  const f = await fixture(t, 'handover');
+  const { send, catalog } = f;
+  const fields = { state: field, payer: { label: '交接人', type: 'text', max: 60 } };
+  // Deliberately out of order. Both field names overlap built-in metadata or columns.
+  const workflow = {
+    finish: { label: '接收', from: '待接收', to: '已接收', write: ['state'] },
+    submit: { label: '送交', from: null, to: '待接收', write: ['state', 'payer'] },
+  };
+  const draft = { ...publish('物品交接', 0, fields, ['state', 'payer']), workflow };
+  for (const [patch, error] of [
+    [{ from: null }, /INVALID_WORKFLOW_START/],
+    [{ from: '无此步骤' }, /INVALID_WORKFLOW/],
+    [{ to: '待接收' }, /INVALID_WORKFLOW/],
+    [{ write: ['unknown'] }, /INVALID_FACT_ACTION/],
+    [{ sql: 'invalid' }, /INVALID_WORKFLOW/],
+    [{ checks: [{ left: 'state', op: 'lt', right: 'payer' }] }, /INVALID_CHECK/],
+    [{ checks: [{ left: 'state', op: 'eq', right: 'payer', error: 'other' }] }, /INVALID_CHECK/],
+  ]) {
+    await assert.rejects(
+      send('platform', {
+        ...draft,
+        workflow: { ...workflow, finish: { ...workflow.finish, ...patch } },
+      }),
+      error,
+    );
+  }
+  assert.equal((await catalog('platform')).revision, 0);
+  await send('platform', draft);
+  const actions = ['submit', 'finish'];
+  assert.deepEqual((await catalog('platform')).items[0].actions, actions);
+  await send('platform', grant('gongwuhou', actions));
+  await send('product', publish('物品交接', 1));
+  await assert.rejects(send('product', grant('builder', [...actions, 'force'])), /GRANT_WIDENED/);
+  await send('product', grant('builder', actions));
+  const bind = {
+    ...publish('物品交接', 1),
+    organizationVersion: 1,
+    assignments: { submit: 'buyer', finish: 'manager' },
+    readers: [],
+  };
+  await assert.rejects(
+    send('enterprise', { ...bind, assignments: { submit: 'buyer' } }),
+    /INVALID_ASSIGNMENTS/,
+  );
+  await send('enterprise', bind);
+  const id = { arrayId: 'res_handover', number: 'A1', definitionVersion: 1 };
+  const client = f.db.forActor(buyer);
+  const manager = f.db.forActor({ userId: 'ma', postId: 'manager' });
+  await client.operate({
+    ...id,
+    expectedVersion: 0,
+    requestId: 'start',
+    action: 'submit',
+    values: { state: '交出', payer: '小李' },
+  });
+  const finish = {
+    ...id,
+    expectedVersion: 1,
+    requestId: 'done',
+    action: 'finish',
+    values: { state: '签收' },
+  };
+  await send('platform', grant('gongwuhou', ['submit']));
+  await assert.rejects(manager.operate(finish), /ARRAY_FORBIDDEN|ACTION_FORBIDDEN/);
+  await send('platform', grant('gongwuhou', actions));
+  await manager.operate(finish);
+  assert.equal((await client.getMatter(id.arrayId, id.number, 1)).values.state, '交出');
+  const latest = await client.getMatter(id.arrayId, id.number);
+  assert.equal(latest.state, '已接收');
+  assert.deepEqual(latest.values, { state: '签收', payer: '小李' });
+  const page = await client.queryRows({
+    arrayId: id.arrayId,
+    grain: 'current',
+    select: ['$state', 'payer', 'state'],
+  });
+  assert.deepEqual(page.rows, [{ $event: 'done', $state: '已接收', state: '签收', payer: '小李' }]);
+  const { rows } = await client.listOperations({ arrayId: id.arrayId, number: id.number });
+  assert.deepEqual(rows[1].changes.state, { before: '交出', after: '签收' });
+});

@@ -23,6 +23,11 @@ const errors: Record<string, string> = {
   INVALID_OWNER: '原责任岗位不能更换，人员变动请使用任职管理。',
   RESOURCE_FORBIDDEN: '上级授权已撤销，请刷新。',
   GRANT_WIDENED: '超出上级授权范围。',
+  INVALID_WORKFLOW: '请检查流程是否有循环、无法到达的步骤或不兼容的变更。',
+  INVALID_WORKFLOW_START: '事项必须有且只有一个发起动作。',
+  UNASSIGNED_UNIT: '请为每个数元指定填写动作。',
+  INVALID_CHECK: '请检查比较规则的类型、单位和必填项。',
+  INCOMPLETE_WORKFLOW: '上级授权缺少后续办理动作，无法完成流程。',
   INVALID_ASSIGNMENTS: '请选择有效岗位。',
 }
 

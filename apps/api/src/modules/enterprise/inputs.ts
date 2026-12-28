@@ -75,7 +75,7 @@ export const events = z
 
 export const overview = z.strictObject({ arrayId: id, offset: offset.optional() })
 export const detail = z.strictObject({ arrayId: id, number: id })
-export const payment = fact.extend({
+export const matter = fact.extend({
   number: id,
   expectedVersion: offset,
   definitionVersion: z.number().int().positive(),

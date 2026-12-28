@@ -36,12 +36,18 @@ PostgreSQL 使用 ObjectStack SqlDriver 和 pg，每个租户对应 `bp_<tenant>
 
 可信服务端使用 `db.resources.catalog(scope)` 读取目录，使用 `db.resources.execute(scope, command, context)` 写入。宿主核验管理员身份并决定 scope。岗位客户端不提供这两个接口。参见[完整命令与断言](../test/resources.test.mjs)。
 
-1. 共效社 `platform` 建立稳定数组键。内置 `payment` 的核心数元和金额规则固定，其他键创建独立登记数组。`publish` 只传本级数元和本级必填键。上游版本用 `sourceVersion` 指定，根级为 0。
+1. 共效社 `platform` 建立稳定数组键。内置 `payment` 的核心数元和金额规则固定，其他键默认创建独立登记数组。首发传入 `workflow` 时创建配置事项。`publish` 只传本级数元和本级必填键。上游版本用 `sourceVersion` 指定，根级为 0。
 2. `grant` 明确指定目标、动作集合与扩展许可。公务侯 `product` 继承后单独发布，并在上级范围内分配给企业。每一级的 `own` 保留已经采用的版本，`source` 给出当前可采用的版本。升级须下级再次发布。
 3. 企业 `enterprise` 发送 `organizationVersion`、动作岗位映射 `assignments` 和额外查阅岗 `readers`。每数组最多三个企业扩展数元。SDK 写入真实的企业、部门、岗位授权，并把三级版本写入 `address.array.lineage`。发起岗固定为责任岗。上级收窄或撤销授权后，已有客户端也按最新权限执行。
 4. 每条命令携带目录 `revision` 和唯一 `requestId`。相同命令重试返回原修订号。配置快照、受影响的组织版本和事件在同一个事务内写入。已发布的键、类型、引用对象和单位不可更换。历史追溯先检查当前读权，再取原版本。
 
-当前按租户保存一个产品和一家企业的配置链。管理动作只发布配置，不向上级复制企业的业务值。扩展数元在发起环节填写，金额在 SDK 中使用整数分。款项使用 `operate`、`getMatter`、`listOperations`、`paymentTotals`，通用数组使用 `recordFact`。按单据汇总应选择 `grain: 'current'`。
+当前按租户保存一个产品和一家企业的配置链。管理动作只发布配置，不向上级复制企业的业务值。扩展数元在发起环节填写，金额在 SDK 中使用整数分。配置事项和款项共用 `operate`、`getMatter` 与 `listOperations`。款项另有 `paymentTotals`，独立登记使用 `recordFact`。按单据汇总应选择 `grain: 'current'`。
+
+### 配置事项
+
+共效社首发可将 [JSON 模板](../../../apps/platform-admin/src/templates/leave.json) 与 `op: 'publish'`、稳定的 `key`、`requestId`、`revision` 和 `sourceVersion: 0` 合并。下级发布时省略 `workflow`。SDK 自动编译为带 `kind: 'matter'` 的组织数组定义，检查流转和比较规则，按企业分配编译动作权限。详见[配置约束和验证步骤](../../../docs/matters.md)。
+
+`expectedVersion` 指单据已成功办理的次数，发起时为 0。`definitionVersion` 指单据发起时的定义版本。取数用 `queryRows` 和 `combine`，`current` 按单号一行，`actions` 按动作一行。经营统计中使用 `$state` 筛选或分组，使用 `$number` 回查原单。
 
 ## 业务开发人员怎么调用
 
@@ -82,7 +88,7 @@ export async function start(organization: Organization) {
 | `client.arrayDirectory(policyVersion?)` | 当前可用的数组和读写范围，或指定组织版本的只读目录 |
 | `client.unitHistory('goods-A', 'quantity')` | 逐版查看数元定义、标签和必填动作。按组织版本倒序，最多 50 条。用返回的 next 作为第三个参数翻页 |
 | `client.recordFact(command)` | 独立清点、见证、工时记录，无须单号 |
-| `client.operate(command)` | 按状态机提交一笔款项，金额单位为分，另传单号和预期事项版本 |
+| `client.operate(command)` | 提交事项动作，携带单号、预期事项版本和发起时的定义版本。款项金额单位为分 |
 | `client.getMatter(arrayId, number, version?)` | 查当前事项或还原当时的值 |
 | `client.listOperations(query)` | 从实际岗位、归属地址、人员、事件或时间查原始动作 |
 | `client.queryRows(plan)`、`combine(plan)` | 选明细、筛选、分组、组合统计。使用 `$definitionVersion` 区分不同版本 |

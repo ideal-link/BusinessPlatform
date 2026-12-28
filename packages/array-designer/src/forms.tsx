@@ -1,6 +1,11 @@
 import { useState, type ReactNode, type FormEvent } from 'react'
 import { ArrowRight, LockKeyhole, ShieldCheck } from 'lucide-react'
-import type { Unit, ResourceItem, ResourceCommand } from '@ideal-link/contracts/shared'
+import type {
+  Unit,
+  ResourceItem,
+  ResourceCommand,
+  ResourceRelease,
+} from '@ideal-link/contracts/shared'
 import type { ResourceEditorProps } from './resources.js'
 import { ArrayEditor, fieldRows, fresh, toFields } from './editor.js'
 export const actionNames: Record<string, string> = {
@@ -32,34 +37,47 @@ export function DefinitionForm({
   error,
   cancel,
   sourceName,
+  template,
   publishLabel,
   limit,
   children,
 }: Omit<ResourceEditorProps, 'save'> & {
   save: (command: Extract<ResourceCommand, { op: 'publish' }>) => Promise<void>
   sourceName?: string
+  template?: Pick<ResourceRelease, 'label' | 'fields' | 'required' | 'workflow'>
   publishLabel: string
   limit?: number
   children?: ReactNode
 }) {
   const { revision } = catalog
   const { own, source, key } = item
+  const workflow = source?.workflow ?? own?.workflow ?? template?.workflow
   const payment = key === 'payment'
   const inherited = source?.fields ?? (payment ? catalog.paymentFields : undefined) ?? {}
-  const [label, rename] = useState(own?.label ?? source?.label ?? (payment ? '款项' : ''))
+  const [label, rename] = useState(
+    own?.label ?? source?.label ?? template?.label ?? (payment ? '款项' : ''),
+  )
   const [rows, edit] = useState(() =>
     own
       ? fieldRows(Object.fromEntries(own.local.map((k) => [k, own.fields[k]])), own.required)
       : source || payment
         ? []
-        : [fresh()],
+        : template
+          ? fieldRows(template.fields, template.required)
+          : [fresh()],
   )
   function submit(e: FormEvent) {
     e.preventDefault()
     try {
-      const fields = toFields(rows, own?.fields)
+      const fields = toFields(rows, own?.fields ?? template?.fields)
+      const draft = template?.workflow && structuredClone(template.workflow)
+      if (draft && template) {
+        const start = Object.values(draft).find((r) => r.from === null)!
+        start.write.push(...Object.keys(fields).filter((k) => !Object.hasOwn(template.fields, k)))
+      }
       void save({
         op: 'publish',
+        ...(draft ? { workflow: draft } : {}),
         key,
         requestId: crypto.randomUUID(),
         revision,
@@ -82,7 +100,9 @@ export function DefinitionForm({
   return (
     <form className="ra-card" onSubmit={submit}>
       <div className="ra-line">
-        <h2>{own?.label ?? source?.label ?? (payment ? '款项' : '新建通用数组')}</h2>
+        <h2>
+          {own?.label ?? source?.label ?? template?.label ?? (payment ? '款项' : '新建通用数组')}
+        </h2>
         <span className="ra-tag">{own ? '已发布 V' + own.version : '待发布'}</span>
       </div>
       {source && (
@@ -103,6 +123,33 @@ export function DefinitionForm({
           onChange={(e) => rename(e.target.value)}
         />
       </label>
+      {workflow && (
+        <>
+          <h3>
+            办理流程 <small>扩展数元在发起时填写</small>
+          </h3>
+          <div className="ra-units">
+            {Object.entries(workflow).map(([k, r]) => {
+              const name = (key: string) =>
+                rows.find((v) => v.key === key)?.label ?? inherited[key]?.label ?? key
+              return (
+                <div key={k}>
+                  {r.label}
+                  <small>
+                    {r.from ?? '新建'} → {r.to}
+                  </small>
+                  <small>{r.write.map(name).join('、') || '只记录动作'}</small>
+                  {r.checks?.map((c, i) => (
+                    <small key={i}>
+                      {name(c.left)} {{ lte: '≤', gte: '≥', eq: '=' }[c.op]} {name(c.right)}
+                    </small>
+                  ))}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
       {Object.keys(inherited).length > 0 && (
         <>
           <h3>
@@ -125,7 +172,12 @@ export function DefinitionForm({
         本级数元 <small>{limit ? rows.length + ' / ' + limit : rows.length + ' 项'}</small>
       </h3>
       {item.extend ? (
-        <ArrayEditor rows={rows} setRows={edit} original={own?.fields} limit={limit ?? 40} />
+        <ArrayEditor
+          rows={rows}
+          setRows={edit}
+          original={own?.fields ?? template?.fields}
+          limit={limit ?? 40}
+        />
       ) : (
         <p>上级未开放扩展权限。</p>
       )}
@@ -180,7 +232,7 @@ export function GrantForm({ catalog, item, save, name }: ResourceEditorProps & {
               checked={actions.includes(k)}
               onChange={() => set(toggle(actions, k))}
             />
-            {actionNames[k]}
+            {item.own?.workflow?.[k]?.label ?? actionNames[k] ?? k}
           </label>
         ))}
         <label>

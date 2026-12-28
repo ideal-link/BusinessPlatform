@@ -361,9 +361,15 @@ export function Organization() {
                     go(
                       arrays(selected).some((a) => a.definition === 'payment')
                         ? 6
-                        : arrays(selected).some((a) => a.posts[selected].actions.length)
-                          ? 3
-                          : 4,
+                        : arrays(selected).some((a) =>
+                              o.factDefinitions.some(
+                                (d) => d.key === a.definition && d.kind === 'matter',
+                              ),
+                            )
+                          ? 7
+                          : arrays(selected).some((a) => a.posts[selected].actions.length)
+                            ? 3
+                            : 4,
                       {
                         post: selected,
                       },

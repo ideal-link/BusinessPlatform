@@ -5,11 +5,19 @@ import { ArraysPort, EventsPort, ResourcesPort } from '../../core/ports.ts'
 import { ResourcesModule } from '../../resources/resources.module.ts'
 import { ArraysModule } from '../../arrays/arrays.module.ts'
 import { OrganizationModule } from './organization/organization.module.ts'
+import { MattersModule } from './matters/matters.module.ts'
 import { PaymentsModule } from './payments/payments.module.ts'
 import { QueryModule } from './query/query.module.ts'
 import { RecordsModule } from './records/records.module.ts'
 import { WorkspaceModule } from './workspace/workspace.module.ts'
-import { OrganizationPort, PaymentsPort, QueryPort, RecordsPort, WorkspacePort } from './ports.ts'
+import {
+  OrganizationPort,
+  MattersPort,
+  PaymentsPort,
+  QueryPort,
+  RecordsPort,
+  WorkspacePort,
+} from './ports.ts'
 import * as dto from './inputs.ts'
 
 @Injectable()
@@ -18,6 +26,7 @@ export class EnterpriseOperations {
     private readonly resources: ResourcesPort,
     private readonly workspace: WorkspacePort,
     private readonly organization: OrganizationPort,
+    private readonly matters: MattersPort,
     private readonly payments: PaymentsPort,
     private readonly arrays: ArraysPort,
     private readonly records: RecordsPort,
@@ -28,9 +37,11 @@ export class EnterpriseOperations {
   readonly actions = {
     enterpriseCatalog: resource(dto.empty, (ctx) => this.resources.catalog(ctx)),
     enterpriseChange: resource(dto.resource, (ctx, v) => this.resources.execute(ctx, v), 'write'),
+    matterDetail: post(dto.detail, (ctx, v) => this.matters.detail(ctx, v)),
+    matterOperate: post(dto.matter, (ctx, v) => this.matters.operate(ctx, v), 'write'),
     paymentOverview: post(dto.overview, (ctx, v) => this.payments.overview(ctx, v)),
-    paymentDetail: post(dto.detail, (ctx, v) => this.payments.detail(ctx, v)),
-    paymentOperate: post(dto.payment, (ctx, v) => this.payments.operate(ctx, v), 'write'),
+    paymentDetail: post(dto.detail, (ctx, v) => this.matters.detail(ctx, v)),
+    paymentOperate: post(dto.matter, (ctx, v) => this.matters.operate(ctx, v), 'write'),
     state: session(dto.ignored, (ctx) => this.workspace.state(ctx)),
     events: admin(dto.events, (ctx, v) => this.events.history(ctx, v)),
     orgPreview: admin(dto.command, (ctx, v) => this.organization.preview(ctx, v)),
@@ -52,6 +63,7 @@ export class EnterpriseOperations {
     WorkspaceModule,
     OrganizationModule,
     ArraysModule,
+    MattersModule,
     PaymentsModule,
     QueryModule,
     RecordsModule,

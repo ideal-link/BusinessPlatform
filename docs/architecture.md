@@ -50,7 +50,8 @@ flowchart TD
 | 模块 | 接口 | 操作 |
 | --- | --- | --- |
 | [三级配置](../apps/api/src/resources/resources.module.ts) | ResourcesPort | `platform`、`product`、`enterprise` 各有 `Catalog` 读目录和 `Change` 发布、授权或撤权 |
-| [款项](../apps/api/src/modules/enterprise/payments/payments.module.ts) | PaymentsPort | `paymentOperate` 办理、`paymentOverview` 汇总、`paymentDetail` 查询单据和历史 |
+| [通用事项](../apps/api/src/modules/enterprise/matters/matters.module.ts) | MattersPort | `matterOperate` 办理、`matterDetail` 查询单据和历史，兼容 `paymentOperate`、`paymentDetail` |
+| [款项](../apps/api/src/modules/enterprise/payments/payments.module.ts) | PaymentsPort | `paymentOverview` 按款项口径汇总 |
 | [工作台](../apps/api/src/modules/enterprise/workspace/workspace.module.ts) | WorkspacePort | `state` 按身份返回配置或授权目录 |
 | [组织](../apps/api/src/modules/enterprise/organization/organization.module.ts) | OrganizationPort | `orgPreview`、`orgExecute`、`orgHistory` 管理部门、人岗和变更记录 |
 | [数组](../apps/api/src/arrays/arrays.module.ts) | ArraysPort | `preview`、`publish`、`directory`、`history` 管理定义、授权、基础数组和数元版本 |
@@ -64,6 +65,7 @@ flowchart TD
 
 - [演示路径](payment.md)中，共效社、公务侯和企业分别使用 `platform-admin`、`product-admin`、`admin`。服务端将路由绑定到管理层级，核验演示身份后由适配器提供限定范围的 `ResourceData`。上两级的资源接口只返回配置和分配目标，不提供企业岗位客户端。
 - 目录为 `POST /api/{platform|product|enterprise}/resources`，变更在路径后加 `/change`。上两级分别授权给 `gongwuhou` 和当前企业，企业通过 `publish` 分配岗位。授予、收回、发布命令按全局配置修订号检查并发。企业发布另验组织版本。见 [SDK 类型](../packages/database/sdk.d.mts)。
+- [配置事项](matters.md)将数元、动作、前置状态、目标状态与比较规则组成模板。共效社发布后由公务侯和企业继承。办理和回查分别使用 `POST /api/matters/operate` 和 `POST /api/matters/detail`。表单按当前岗位的动作和单据状态生成。
 - 款项采用 `POST /api/payments/operate`、`/api/payments/overview` 和 `/api/payments/detail`，始终按当前任职验证权限。经营取数对事项使用 `current`，对独立登记使用 `actions`。按单号查询显示发起地址和原版本的数元名称，按操作记录显示各次经办人。
 - 保留原企业本地数组和岗位授权。继承数组使用保留的 `res_` 前缀，普通配置发布接口拒绝改写这些绑定及其定义。组织变更仍由组织命令处理。
 

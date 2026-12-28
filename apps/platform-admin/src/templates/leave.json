@@ -1,0 +1,31 @@
+{
+  "label": "请假",
+  "fields": {
+    "category": { "label": "假别", "type": "text", "max": 60, "allowed": ["年假", "事假", "病假"] },
+    "start_day": { "label": "开始日期", "type": "day" },
+    "end_day": { "label": "结束日期", "type": "day" },
+    "requested_days": { "label": "申请天数", "type": "integer", "unit": "天" },
+    "reason": { "label": "请假事由", "type": "text", "max": 150 },
+    "approved_days": { "label": "批准天数", "type": "integer", "unit": "天" },
+    "rejection": { "label": "驳回原因", "type": "text", "max": 150 }
+  },
+  "required": ["category", "start_day", "end_day", "requested_days", "reason", "approved_days", "rejection"],
+  "workflow": {
+    "apply": {
+      "label": "申请请假", "from": null, "to": "待审批",
+      "write": ["category", "start_day", "end_day", "requested_days", "reason"],
+      "checks": [{ "left": "start_day", "op": "lte", "right": "end_day" }]
+    },
+    "approve": {
+      "label": "批准", "from": "待审批", "to": "待销假",
+      "write": ["approved_days"],
+      "checks": [{ "left": "approved_days", "op": "lte", "right": "requested_days" }]
+    },
+    "reject": {
+      "label": "驳回", "from": "待审批", "to": "已驳回", "write": ["rejection"]
+    },
+    "close": {
+      "label": "销假", "from": "待销假", "to": "已销假", "write": []
+    }
+  }
+}

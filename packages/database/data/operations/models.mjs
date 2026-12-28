@@ -7,7 +7,9 @@ export const RESOURCE = 'gwy_resource_revision',
   ARRAY = 'gwy_org_array',
   ACTION = 'gwy_operation',
   CHANGE = 'gwy_unit_change';
-export const definitions = new Map([[payment.key, { spec: payment, transition: paymentChanges }]]);
+export const definitions = new Map([
+  [payment.key, { spec: payment, columns: payment.fields, transition: paymentChanges }],
+]);
 const text = (label, max = 80) => ({ type: 'text', label, max });
 const json = (label) => ({ type: 'json', label });
 const integer = (label) => ({ type: 'integer', label });

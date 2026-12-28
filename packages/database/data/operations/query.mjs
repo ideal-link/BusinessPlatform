@@ -4,7 +4,6 @@ import { isPostgres, rowsFor } from './sql.mjs';
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { instant } from '../organization.mjs';
-import { payment } from './payment.mjs';
 import { ACTION, CHANGE } from './models.mjs';
 import { only, distinct, code } from './facts.mjs';
 
@@ -113,8 +112,18 @@ function source(access, plan, tenant, pg) {
     );
 
     assert.ok(events || (plan.grain === 'current' && !independent), 'INVALID_GRAIN');
-    const dimensions = pg ? (events ? pgAction : pgCurrent) : events ? action : current;
-    table = events ? ACTION : spec.object;
+    const { columns } = grants[0].model;
+    const logCurrent = !events && !spec.object;
+    const dimensions = logCurrent
+      ? { ...(pg ? pgOwner : owner), $event: 'r.name', $lastAt: 'r.happened_at' }
+      : pg
+        ? events
+          ? pgAction
+          : pgCurrent
+        : events
+          ? action
+          : current;
+    table = events || logCurrent ? ACTION : spec.object;
     field = function (key) {
       assert.equal(typeof key, 'string', 'INVALID_FIELD');
       if (key === '$definitionVersion') return { sql: dimensions[key], type: 'integer' };
@@ -130,7 +139,7 @@ function source(access, plan, tenant, pg) {
         ? `(SELECT ${delta} FROM ${CHANGE} d
       WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
       AND d.event_key=r.name AND d.unit_key='${key}')`
-        : Object.hasOwn(payment.fields, key)
+        : columns && Object.hasOwn(columns, key)
           ? `r."${key}"`
           : `(SELECT ${delta} FROM ${CHANGE} d
           WHERE d.organization_id=r.organization_id AND d.org_array_id=r.org_array_id
@@ -139,6 +148,12 @@ function source(access, plan, tenant, pg) {
     };
 
     filters = ['r.organization_id = ?', 'r.org_array_id IN (' + ids.map(() => '?').join(',') + ')'];
+    // Select the head BEFORE applying user filters. An old state must never
+    // resurrect a completed matter or multiply measures by the step count.
+    if (logCurrent)
+      filters.push(`NOT EXISTS (SELECT 1 FROM ${ACTION} newer
+      WHERE newer.organization_id=r.organization_id AND newer.org_array_id=r.org_array_id
+      AND newer.matter_no=r.matter_no AND newer.sequence_no>r.sequence_no)`);
     params = [tenant, ...ids];
   }
   const { where = [] } = plan;

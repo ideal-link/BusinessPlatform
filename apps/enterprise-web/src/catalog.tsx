@@ -122,7 +122,7 @@ export function Catalog() {
   const { view, jump, go, publish, message } = useApp(),
     o = view.config!
   const local = o.factDefinitions.filter(
-    (d) => !o.arrays.some((a) => a.lineage && a.definition === d.key),
+    (d) => d.kind !== 'matter' && !o.arrays.some((a) => a.lineage && a.definition === d.key),
   )
   const [sel, pick] = useState(local.find((s) => s.key === jump.definition)?.key ?? local[0].key),
     [mode, setMode] = useState(''),
@@ -290,7 +290,12 @@ export function Catalog() {
 export function Grants() {
   const { view, jump, go, publish, message } = useApp(),
     o = view.config!
-  const local = o.arrays.filter((a) => !a.lineage && a.definition !== 'payment')
+  const local = o.arrays.filter(
+    (a) =>
+      !a.lineage &&
+      a.definition !== 'payment' &&
+      !o.factDefinitions.some((d) => d.key === a.definition && d.kind === 'matter'),
+  )
   const [arr, setArr] = useState(local.find((a) => a.id === jump.array)?.id ?? local[0].id),
     [post, setPost] = useState(jump.post ?? 'buyer')
   const a = o.arrays.find((a) => a.id === arr)!,

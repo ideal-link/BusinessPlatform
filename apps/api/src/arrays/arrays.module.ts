@@ -18,7 +18,7 @@ function fixed(config: Org) {
     bindings: arrays.filter(
       (a) => managed(a.definition) || managed(a.id) || a.lineage !== undefined,
     ),
-    definitions: factDefinitions.filter((d) => managed(d.key)),
+    definitions: factDefinitions.filter((d) => managed(d.key) || d.kind === 'matter'),
   }
 }
 

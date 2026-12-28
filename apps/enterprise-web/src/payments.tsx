@@ -10,6 +10,7 @@ import type {
   Unit,
 } from '@ideal-link/contracts/enterprise'
 import { useApp, Title, Empty, uid } from './shared.tsx'
+import { MatterPath, MatterRecord } from './matter-record.tsx'
 import './payments.css'
 
 type Entry = View['arrays'][number]
@@ -20,7 +21,6 @@ const states: Record<string, string> = {
   paid: '已实付',
   rejected: '已驳回',
 }
-const steps: Record<string, string> = { requested: 'approve', approved: 'review', reviewed: 'pay' }
 const money = (cents: number) =>
   (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const time = (iso: string) => new Date(iso).toLocaleString('zh-CN', { hour12: false })
@@ -65,7 +65,7 @@ export function Payments() {
   )
 }
 function Ledger({ entry }: { entry: Entry }) {
-  const { api, jump, view } = useApp()
+  const { api, jump } = useApp()
   const [summary, set] = useState<PaymentOverview>()
   const [detail, show] = useState<PaymentDetail>()
   const [selected, select] = useState<string | undefined>(jump.number)
@@ -121,9 +121,10 @@ function Ledger({ entry }: { entry: Entry }) {
   const { entries, totals } = summary
   const { address } = entry
   const matter = detail?.matter
-  const next = steps[matter?.state ?? '']
+  const next = Object.keys(entry.actions).find(
+    (k) => entry.actions[k].from === matter?.state && ['approve', 'review', 'pay'].includes(k),
+  )
   const path = matter?.address ?? address
-  const lineage = path.array.lineage
   return (
     <div className="stack pay" inert={busy}>
       <div className="pay-stats panel">
@@ -190,16 +191,7 @@ function Ledger({ entry }: { entry: Entry }) {
             <h2>{number || '发起款项'}</h2>
             {matter && <span className="tag">{states[matter.state!]}</span>}
           </div>
-          <div className="pay-path">
-            {[path.company, ...path.departments, path.post, path.array]
-              .map((x) => x.name)
-              .join(' / ')}
-            <small>
-              组织 V{path.policy}　定义 V{path.array.version}
-              {lineage &&
-                `　共效社 V${lineage.platform} → 公务侯 V${lineage.product} → 企业 V${lineage.enterprise}`}
-            </small>
-          </div>
+          <MatterPath path={path} />
           {!number ? (
             entry.actions.apply ? (
               <PaymentForm entry={entry} action="apply" done={completed} lock={lock} />
@@ -209,18 +201,7 @@ function Ledger({ entry }: { entry: Entry }) {
           ) : !matter || !detail ? (
             <p>正在读取单据…</p>
           ) : (
-            <>
-              <div className="pay-data">
-                {Object.entries(detail.fields).map(([k, f]) => {
-                  const v = matter.values[k]
-                  return v == null ? null : (
-                    <div key={k}>
-                      <small>{f.label}</small>
-                      <b>{display(k, v, f, view.references)}</b>
-                    </div>
-                  )
-                })}
-              </div>
+            <MatterRecord detail={detail} display={display}>
               {next && entry.actions[next] && (
                 <PaymentForm
                   key={number + next}
@@ -231,34 +212,7 @@ function Ledger({ entry }: { entry: Entry }) {
                   detail={detail}
                 />
               )}
-              <h3>办理记录 · {detail.events.length} 次</h3>
-              <ol className="pay-history">
-                {detail.events.map((e) => (
-                  <li key={e.eventId}>
-                    <b>
-                      {e.actionLabel}　{e.operator.user.name}
-                    </b>
-                    　{e.operator.departments.map((d) => d.name).join(' / ')} ·{' '}
-                    {e.operator.post.name}
-                    <small>
-                      {time(e.at)}　组织 V{e.operator.policy}
-                    </small>
-                    <p>
-                      {Object.entries(e.changes)
-                        .map(([k, c]) =>
-                          detail.fields[k] && c.after != null
-                            ? detail.fields[k].label +
-                              ' ' +
-                              display(k, c.after, detail.fields[k], view.references)
-                            : '',
-                        )
-                        .filter(Boolean)
-                        .join('　') || '未修改可见数元'}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            </>
+            </MatterRecord>
           )}
         </div>
       </div>

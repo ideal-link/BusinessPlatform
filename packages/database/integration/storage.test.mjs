@@ -282,3 +282,105 @@ test('同租户排他、跨租户独立、失败事务不产生事件、数据�
     /ORG_IN_USE/,
   );
 });
+
+test('发布请假并并发审批，复用既有表列，按版本只记一条有效决定', async (t) => {
+  const tenant = prefix + '_flow';
+  const db = await openDatabase({ tenant, organization: initial(), postgresUrl });
+  t.after(() => db.close());
+  const check = new pg.Client({ connectionString: postgresUrl });
+  await check.connect();
+  t.after(() => check.end());
+  const schema = async () =>
+    (
+      await check.query(
+        'SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema=$1 ORDER BY table_name, ordinal_position',
+        ['bp_' + tenant],
+      )
+    ).rows;
+  const before = await schema();
+  assert.ok(before.some((r) => r.table_name === 'gwy_payment'));
+  const config = JSON.parse(
+    await readFile(
+      new URL('../../../apps/platform-admin/src/templates/leave.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const actions = Object.keys(config.workflow);
+  const publish = {
+    op: 'publish',
+    sourceVersion: 1,
+    label: config.label,
+    fields: {},
+    required: [],
+  };
+  const grant = { op: 'grant', actions, extend: false };
+  let revision = 0;
+  for (const [scope, cmd] of [
+    ['platform', { ...publish, ...config, sourceVersion: 0 }],
+    ['platform', { ...grant, target: 'gongwuhou' }],
+    ['product', publish],
+    ['product', { ...grant, target: 'ideal' }],
+    [
+      'enterprise',
+      {
+        ...publish,
+        organizationVersion: 1,
+        assignments: { apply: 'buyer', approve: 'manager', reject: 'manager', close: 'buyer' },
+        readers: ['director'],
+      },
+    ],
+  ]) {
+    await db.resources.execute(scope, {
+      ...cmd,
+      key: 'absence',
+      requestId: 'cfg' + revision,
+      revision: revision++,
+    });
+  }
+  const id = { arrayId: 'res_absence', number: 'QJ-001', definitionVersion: 1 };
+  const applicant = db.forActor(buyer);
+  const reviewer = db.forActor({ userId: 'wang', postId: 'manager' });
+  await applicant.operate({
+    ...id,
+    requestId: 'a',
+    action: 'apply',
+    expectedVersion: 0,
+    values: {
+      category: '事假',
+      start_day: '2026-12-21',
+      end_day: '2026-12-23',
+      requested_days: 3,
+      reason: '搬家',
+    },
+  });
+  const outcomes = await Promise.allSettled([
+    reviewer.operate({
+      ...id,
+      requestId: 'b',
+      action: 'approve',
+      expectedVersion: 1,
+      values: { approved_days: 2 },
+    }),
+    reviewer.operate({
+      ...id,
+      requestId: 'c',
+      action: 'reject',
+      expectedVersion: 1,
+      values: { rejection: '改期' },
+    }),
+  ]);
+  assert.equal(outcomes.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(outcomes.find((r) => r.status === 'rejected').reason.message, /STALE_MATTER/);
+  assert.equal((await applicant.getMatter(id.arrayId, id.number, 1)).state, '待审批');
+  assert.equal((await applicant.getMatter(id.arrayId, id.number)).version, 2);
+  assert.equal((await applicant.listOperations({ arrayId: id.arrayId })).rows.length, 2);
+  const after = await schema();
+  assert.deepEqual(after, before);
+  t.diagnostic(
+    '发布前后表结构相同，共 ' +
+      new Set(after.map((r) => r.table_name)).size +
+      ' 张表、' +
+      after.length +
+      ' 列',
+  );
+});

@@ -3,6 +3,8 @@ export * from './model.js'
 export const enterpriseRoutes = {
   enterpriseCatalog: '/api/enterprise/resources',
   enterpriseChange: '/api/enterprise/resources/change',
+  matterDetail: '/api/matters/detail',
+  matterOperate: '/api/matters/operate',
   paymentOverview: '/api/payments/overview',
   paymentDetail: '/api/payments/detail',
   paymentOperate: '/api/payments/operate',

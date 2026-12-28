@@ -1,4 +1,5 @@
 // The platform supplies a typed array and its admissible actions. No UI or form is required.
+import { checkValues } from './workflow.mjs';
 import assert from 'node:assert/strict';
 import { normalize, plain } from '../units.mjs';
 
@@ -60,9 +61,16 @@ export const payment = {
   },
 };
 
+// Separate from the immutable V1 publication, so existing snapshots remain identical.
+const paymentChecks = {
+  approve: [
+    { left: 'approved_cents', op: 'lte', right: 'requested_cents', error: 'OVER_REQUESTED' },
+  ],
+  pay: [{ left: 'paid_cents', op: 'eq', right: 'approved_cents', error: 'PAYMENT_MISMATCH' }],
+};
+
 export function paymentChanges(current, action, values, now) {
   const rule = payment.actions[action];
-  assert.equal(current?.state ?? null, rule.from, 'INVALID_TRANSITION');
   assert.ok(
     plain(values) && Object.keys(values).every((k) => rule.write.includes(k)),
     'INVALID_UNITS',
@@ -84,10 +92,8 @@ export function paymentChanges(current, action, values, now) {
       if (unit.allowed) assert.ok(unit.allowed.includes(update[field]), 'INVALID_CURRENCY');
     }
   }
-  if (action === 'approve')
-    assert.ok(update.approved_cents <= current.requested_cents, 'OVER_REQUESTED');
+  checkValues(paymentChecks[action], current, update);
   if (action === 'pay') {
-    assert.equal(update.paid_cents, current.approved_cents, 'PAYMENT_MISMATCH');
     const at = Date.parse(update.paid_at);
     assert.ok(
       Number.isFinite(at) &&

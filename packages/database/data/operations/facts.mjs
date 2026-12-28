@@ -1,4 +1,5 @@
 // Trusted publication data, never schema or JavaScript supplied by the caller of recordFact.
+import { validateWorkflow } from './workflow.mjs';
 import assert from 'node:assert/strict';
 import { normalize, plain } from '../units.mjs';
 
@@ -15,7 +16,8 @@ export function registerFacts(builtins, entries = []) {
   const catalog = new Map(builtins);
   for (const spec of entries) {
     assert.ok(
-      only(spec, ['key', 'label', 'version', 'fields', 'actions']) &&
+      only(spec, ['key', 'label', 'version', 'fields', 'actions', 'kind']) &&
+        (spec.kind === undefined || spec.kind === 'matter') &&
         code(spec.key) &&
         !catalog.has(spec.key) &&
         label(spec.label) &&
@@ -71,7 +73,12 @@ export function registerFacts(builtins, entries = []) {
       const required = rule?.required === undefined ? [] : rule.required;
       assert.ok(
         code(key) &&
-          only(rule, ['label', 'write', 'required']) &&
+          only(rule, [
+            'label',
+            'write',
+            'required',
+            ...(spec.kind === 'matter' ? ['from', 'to', 'checks'] : []),
+          ]) &&
           label(rule.label) &&
           distinct(rule.write) &&
           rule.write.every((k) => fields.includes(k) && !spec.fields[k].retired) &&
@@ -80,12 +87,13 @@ export function registerFacts(builtins, entries = []) {
         'INVALID_FACT_ACTION',
       );
     }
-    catalog.set(spec.key, { spec, independent: true });
+    if (spec.kind === 'matter') validateWorkflow(spec);
+    catalog.set(spec.key, { spec, independent: spec.kind !== 'matter' });
   }
   return catalog;
 }
 
-// Shared input validation for independent facts and payment extensions.
+// Shared input validation for independent facts, configured matters and payment extensions.
 export function factValues(grant, action, values, extension = false) {
   const { spec } = grant.model;
   const rule = spec.actions[action];

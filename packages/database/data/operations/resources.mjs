@@ -8,8 +8,35 @@ import { RESOURCE } from './models.mjs';
 
 const levels = ['platform', 'product', 'enterprise'];
 const children = { platform: 'product', product: 'enterprise' };
-const actionsFor = (key) =>
-  key === 'payment' ? ['apply', 'approve', 'review', 'pay'] : ['submit'];
+function actionsFor(item) {
+  const flow = item.platform?.workflow;
+  if (!flow) return item.key === 'payment' ? ['apply', 'approve', 'review', 'pay'] : ['submit'];
+  return Object.keys(flow).sort(
+    (a, b) => Number(flow[b].from === null) - Number(flow[a].from === null),
+  );
+}
+
+// New inherited units belong to the initial action. Only the platform can
+// define transitions. A grant can narrow actions, never invent a new step.
+function compile(workflow, fields, required, initial = false) {
+  assert.ok(plain(workflow), 'INVALID_WORKFLOW');
+  const assigned = new Set();
+  for (const rule of Object.values(workflow)) {
+    assert.ok(
+      only(rule, ['label', 'from', 'to', 'write', 'checks']) && Array.isArray(rule.write),
+      'INVALID_WORKFLOW',
+    );
+    for (const k of rule.write) assigned.add(k);
+  }
+  const extras = Object.keys(fields).filter((k) => !assigned.has(k));
+  assert.ok(!initial || !extras.length, 'UNASSIGNED_UNIT');
+  return Object.fromEntries(
+    Object.entries(workflow).map(([key, rule]) => {
+      const write = rule.from === null ? [...rule.write, ...extras] : rule.write;
+      return [key, { ...rule, write, required: required.filter((k) => write.includes(k)) }];
+    }),
+  );
+}
 const instance = (key) => 'res_' + key;
 const definition = (key) => (key === 'payment' ? key : instance(key));
 const target = (scope, policy) => (scope === 'platform' ? 'gongwuhou' : policy.company.id);
@@ -18,7 +45,7 @@ const canUse = (item, scope) =>
   scope === 'platform' ||
   Boolean(item.productGrant?.active && (scope === 'product' || item.enterpriseGrant?.active));
 const ceiling = (item, scope) =>
-  actionsFor(item.key).filter(
+  actionsFor(item).filter(
     (a) =>
       scope === 'platform' ||
       (item.productGrant?.actions.includes(a) &&
@@ -43,6 +70,7 @@ function release(item, scope, cmd, policy) {
       'fields',
       'required',
       'sourceVersion',
+      ...(scope === 'platform' && key !== 'payment' ? ['workflow'] : []),
       ...(leaf ? ['assignments', 'readers', 'organizationVersion'] : []),
     ]),
     'INVALID_RESOURCE',
@@ -56,6 +84,13 @@ function release(item, scope, cmd, policy) {
     'INVALID_RESOURCE',
   );
   assert.ok(cmd.sourceVersion === (parent?.version ?? 0), 'STALE_SOURCE');
+  if (cmd.workflow !== undefined) {
+    assert.ok(
+      plain(cmd.workflow) && (!own || equal(cmd.workflow, own.workflow)),
+      'INVALID_WORKFLOW',
+    );
+  }
+  const workflow = scope === 'platform' ? (cmd.workflow ?? own?.workflow) : parent.workflow;
   const additions = Object.keys(cmd.fields);
   if (scope !== 'platform' && additions.length)
     assert.ok(canExtend(item, scope), 'EXTENSION_FORBIDDEN');
@@ -92,7 +127,10 @@ function release(item, scope, cmd, policy) {
           label: '业务数元',
           version: 1,
           fields: units,
-          actions: { submit: { label: '登记', write: Object.keys(units), required } },
+          ...(workflow ? { kind: 'matter' } : {}),
+          actions: workflow
+            ? compile(workflow, fields, required, !own && !parent)
+            : { submit: { label: '登记', write: Object.keys(units), required } },
         },
       ],
     );
@@ -111,6 +149,7 @@ function release(item, scope, cmd, policy) {
     fields,
     required,
     local: additions,
+    ...(workflow ? { workflow } : {}),
   };
   if (leaf) {
     assert.equal(policy.version, cmd.organizationVersion, 'STALE_POLICY');
@@ -125,7 +164,18 @@ function release(item, scope, cmd, policy) {
       ),
       'INVALID_ASSIGNMENTS',
     );
-    const owner = assignments[actionsFor(key)[0]];
+    if (workflow) {
+      assert.ok(
+        allowed.every((a) => Object.hasOwn(assignments, a)),
+        'INVALID_ASSIGNMENTS',
+      );
+      for (const a of allowed) {
+        const state = workflow[a].to;
+        const next = Object.keys(workflow).filter((k) => workflow[k].from === state);
+        assert.ok(!next.length || next.some((k) => allowed.includes(k)), 'INCOMPLETE_WORKFLOW');
+      }
+    }
+    const owner = assignments[actionsFor(item)[0]];
     assert.ok(owner && (!own || own.owner === owner), 'INVALID_OWNER');
     Object.assign(result, { assignments, readers, owner });
   }
@@ -163,9 +213,12 @@ function buildPolicy(item, policy) {
     const pos = next.factDefinitions.findIndex((f) => f.key === name);
     const prior = next.factDefinitions[pos];
     assert.ok(!prior || index >= 0, 'RESOURCE_CONFLICT');
-    rules = { submit: { label: '登记', write: keys, required: spec.required } };
+    rules = spec.workflow
+      ? compile(spec.workflow, spec.fields, spec.required)
+      : { submit: { label: '登记', write: keys, required: spec.required } };
     const def = {
       key: name,
+      ...(spec.workflow ? { kind: 'matter' } : {}),
       label: spec.label,
       version: (prior?.version ?? 0) + 1,
       fields: spec.fields,
@@ -331,7 +384,7 @@ export function resourceStore({ db, one, digest, options, clock }) {
         );
         assert.ok(
           cmd.actions.every((a) => ceiling(item, scope).includes(a)) &&
-            cmd.actions.includes(actionsFor(key)[0]),
+            cmd.actions.includes(actionsFor(item)[0]),
           'GRANT_WIDENED',
         );
         assert.ok(!cmd.extend || scope === 'platform' || item.productGrant.extend, 'GRANT_WIDENED');

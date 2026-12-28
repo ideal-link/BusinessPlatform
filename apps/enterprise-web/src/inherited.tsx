@@ -44,16 +44,22 @@ function AssignmentForm(props: ResourceEditorProps) {
   const { catalog, item, save } = props
   const { posts = [], departments = [] } = catalog
   const { own } = item
+  const workflow = item.source?.workflow ?? own?.workflow
+  const label = (key: string) => workflow?.[key]?.label ?? actionNames[key] ?? key
   const [assignments, assign] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       item.actions.map((k) => [
         k,
-        own ? (own.assignments?.[k] ?? '') : (posts.find((p) => p.id === defaults[k])?.id ?? ''),
+        own
+          ? (own.assignments?.[k] ?? '')
+          : workflow
+            ? ''
+            : (posts.find((p) => p.id === defaults[k])?.id ?? ''),
       ]),
     ),
   )
   const [readers, read] = useState(
-    own?.readers ?? posts.filter((p) => p.id === 'director').map((p) => p.id),
+    own?.readers ?? (workflow ? [] : posts.filter((p) => p.id === 'director').map((p) => p.id)),
   )
   const postName = (p: (typeof posts)[number]) =>
     departments.find((d) => d.id === p.department)?.name + ' / ' + p.name
@@ -79,19 +85,20 @@ function AssignmentForm(props: ResourceEditorProps) {
           {catalog.company?.name} · 组织 V{catalog.organizationVersion}
         </small>
       </h3>
+      {workflow && <p>办理岗和额外查阅岗均可查看本数组的所有单据及数元。请按实际需要分配。</p>}
       <div className="ra-assign">
         {item.actions.map((a, i) => (
           <label key={a}>
-            {actionNames[a]}
+            {label(a)}
             {i === 0 ? ' · 责任岗' : ''}
             <select
-              aria-label={actionNames[a] + '岗位'}
-              required={i === 0}
+              aria-label={label(a) + '岗位'}
+              required={!!workflow || i === 0}
               disabled={!!own && i === 0}
               value={assignments[a]}
               onChange={(e) => assign({ ...assignments, [a]: e.target.value })}
             >
-              <option value="">{i === 0 ? '请选择' : '暂不分配'}</option>
+              <option value="">{workflow || i === 0 ? '请选择' : '暂不分配'}</option>
               {posts.map((p) => (
                 <option key={p.id} value={p.id}>
                   {postName(p)}
@@ -102,7 +109,7 @@ function AssignmentForm(props: ResourceEditorProps) {
         ))}
       </div>
       <h3>
-        额外查阅岗位 <small>可查完整明细，包含凭证</small>
+        额外查阅岗位 <small>可查完整明细</small>
       </h3>
       <div className="ra-options">
         {posts.map((p) => (

@@ -131,3 +131,88 @@ test('共效社 → 公务侯 → 企业岗位 → 一笔款项 → 管理取数
     throw e
   }
 })
+
+test(
+  '请假模板经三级授权生成办理表单，审批、销假后从经营取数回看',
+  { timeout: 95000 },
+  async (t) => {
+    const { page, click, capture, url, choose, errors } = await fixture(t)
+    const wait = (s) => page.getByText(s, { exact: false }).first().waitFor()
+    const selectItem = () =>
+      page.locator('.ra-catalog button').filter({ hasText: '请假' }).first().click()
+    const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value)
+    const actor = (label) => choose('切换演示身份', label)
+    try {
+      await page.goto(url + '/platform/')
+      await click('新建请假事项')
+      await wait('批准天数 ≤ 申请天数')
+      await click('发布标准')
+      await click('授权给公务侯')
+      await wait('已授权，下一级')
+      await page.goto(url + '/product/')
+      await selectItem()
+      await click('发布平台版本')
+      await click('授权给企业')
+      await wait('已授权，下一级')
+      await page.goto(url)
+      await click('继承数组')
+      await selectItem()
+      for (const [action, post] of [
+        ['申请请假', 'buyer'],
+        ['批准', 'manager'],
+        ['驳回', 'manager'],
+        ['销假', 'buyer'],
+      ]) {
+        await page.getByLabel(action + '岗位', { exact: true }).selectOption(post)
+      }
+      await page.getByLabel('总经理', { exact: true }).check()
+      await click('发布到岗位')
+      await wait('已发布到岗位')
+      await click('事项办理')
+      await fill('单号', 'QJ-001')
+      await choose('假别', '年假')
+      await fill('开始日期', '2026-12-21')
+      await fill('结束日期', '2026-12-23')
+      await fill('申请天数', '3')
+      await fill('请假事由', '家庭安排')
+      await click('申请请假')
+      await wait('办理记录 · 1 次')
+      await actor('王建明 · 项目经理')
+      await fill('批准天数', '2')
+      await click('批准')
+      await wait('办理记录 · 2 次')
+      await actor('林晓 · 材料员')
+      await click('销假')
+      await wait('办理记录 · 3 次')
+      await actor('李明远 · 总经理')
+      await wait('已销假')
+      await page.locator('.pay-history').filter({ hasText: '王建明' }).waitFor()
+      assert.equal(await page.locator('.pay-form').count(), 0)
+      await capture('matter')
+      await page.setViewportSize({ width: 390, height: 844 })
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.setViewportSize({ width: 1366, height: 850 })
+      await page.locator('.title').getByRole('button', { name: '经营取数' }).click()
+      await choose('统计指标', '批准天数合计')
+      await page.locator('td').filter({ hasText: '已销假' }).waitFor()
+      await choose('筛选数元', '办理状态')
+      await fill('条件值', '已销假')
+      await click('查询')
+      await wait('已应用筛选条件')
+      await page
+        .locator('.metrics b')
+        .filter({ hasText: /2\s*天/ })
+        .waitFor()
+      await page.getByText('QJ-001', { exact: true }).click()
+      await wait('办理记录 · 3 次')
+      await actor('周宁 · 安全员')
+      await wait('当前岗位没有可用事项')
+      assert.deepEqual(errors, [])
+    } catch (e) {
+      console.log(errors, (await page.locator('body').innerText()).slice(-850))
+      await mkdir('test-results', { recursive: true })
+      await page.screenshot({ path: 'test-results/matter-error.png' })
+      throw e
+    }
+  },
+)
