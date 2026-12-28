@@ -1,14 +1,19 @@
 # 在 LoopForge 分项目开发
 
-[返回首页](../README.md) · [模块接口](architecture.md) · [数据库与测试](postgres.md)
+[返回首页](../README.md) · [模块接口](architecture.md) · [统一账号](accounts.md) · [数据库与测试](postgres.md)
 
-五个研发项目共用一个仓库和一个 NestJS 应用。开发者在所属项目的同一任务分支提交页面、接口、契约和测试。项目工作目录是定位入口，模块目录决定写入范围。三个前端仍由同一 API 提供页面和接口。
+五个研发项目共用一个仓库和一个 NestJS 应用。每个项目都配置下表的 **13 个模块**。工作目录用于定位代码，模块路径决定可写范围，依赖关系决定回归范围。开发者可以在同一任务分支提交本项目的页面、接口、契约和测试。
+
+**已有 12 个模块的项目**保留现有工作目录和分支前缀，新增受保护的 `identity` 模块，并把它加入 `platform`、`product`、`enterprise` 的依赖。公共能力项目负责维护，另外四个项目只读。本页是手工配置清单，合并文档不会自动更新 LoopForge。
+
+LoopForge 项目权限只控制研发协作。三个站点共用账号中心，业务权限由服务端根据站点、登录账号、有效任职和数组授权判断。仓库写权限不授予业务数据访问权。
 
 ## 从旧配置迁移
 
-1. 先将目录调整合入默认分支。使用同一 LoopForge 所有者分别绑定 `https://github.com/ideal-link/BusinessPlatform.git` 和 `main`，勾选「Monorepo · 多目录协作」与「按模块分配权限」。本页是手工配置清单。
+1. 在「项目管理 → 代码仓库」中，使用同一 LoopForge 所有者为五个项目分别绑定 `https://github.com/ideal-link/BusinessPlatform.git` 和 `main`，勾选「Monorepo · 多目录协作」与「按模块分配权限」。
 2. 删除旧的 `packages/contracts`、`apps/api/test` 等父目录授权，以及原 `apps/api/src/payments`、`organization`、`query`、`records`、`workspace` 等已移动的目录。使用下表已有的子目录，不授予整个 `apps/api`。旧项目已有维护范围时，先收回其他项目冲突的写权限，再按新范围配置。
-3. 公共能力项目先建立完整清单，其他项目复制同仓配置后按表设置权限。只读模块也需保留，以计算回归范围。各项目保存后独立生效。每次更改后重建受限云端 Docker 工作区，复核开放的 PR 和状态回写。
+3. 先在公共能力项目建立完整清单。新项目可复制同仓配置，再按表分配权限。已有项目逐一同步路径、依赖和检查，保留各自的负责人、权限和分支前缀。只读模块也要保留，供 LoopForge 计算回归范围。
+4. 各项目独立保存后，重建受限云端 Docker 工作区。在「发布管理 → 模块审核」复核开放的 PR，如使用状态回写则重新启用并核对结果。
 
 | 项目 | 工作目录 | 分支前缀 |
 | --- | --- | --- |
@@ -30,6 +35,7 @@
 | `editor` | 协作 | 协作 | 协作 | 维护 | 读 | 否 |
 | `resources` | 协作 | 协作 | 协作 | 维护 | 读 | 否 |
 | `contracts` | 协作 | 协作 | 协作 | 维护 | 协作 | 否 |
+| `identity` | 读 | 读 | 读 | 维护 | 读 | 是 |
 | `core` | 读 | 读 | 读 | 维护 | 读 | 是 |
 | `sdk` | 读 | 读 | 读 | 读 | 维护 | 是 |
 | `tests` | 协作 | 协作 | 协作 | 维护 | 协作 | 否 |
@@ -39,12 +45,13 @@
 
 | 模块 | 路径（每条单独一行） | 依赖模块 | 检查 |
 | --- | --- | --- | --- |
-| `platform` | `apps/platform-admin`、`apps/api/src/modules/platform`、`apps/api/test/platform`、`packages/contracts/src/platform` | editor, resources, contracts | bp-check, bp-postgres, bp-ui |
-| `product` | `apps/product-admin`、`apps/api/src/modules/product`、`apps/api/test/product`、`packages/contracts/src/product` | editor, resources, contracts | bp-check, bp-postgres, bp-ui |
-| `enterprise` | `apps/enterprise-web`、`apps/api/src/modules/enterprise`、`apps/api/test/enterprise`、`packages/contracts/src/enterprise` | editor, resources, contracts, core | bp-check, bp-postgres, bp-ui |
+| `platform` | `apps/platform-admin`、`apps/api/src/modules/platform`、`apps/api/test/platform`、`packages/contracts/src/platform` | editor, resources, contracts, identity | bp-check, bp-postgres, bp-ui |
+| `product` | `apps/product-admin`、`apps/api/src/modules/product`、`apps/api/test/product`、`packages/contracts/src/product` | editor, resources, contracts, identity | bp-check, bp-postgres, bp-ui |
+| `enterprise` | `apps/enterprise-web`、`apps/api/src/modules/enterprise`、`apps/api/test/enterprise`、`packages/contracts/src/enterprise` | editor, resources, contracts, core, identity | bp-check, bp-postgres, bp-ui |
 | `editor` | `packages/array-designer` | contracts | bp-check |
 | `resources` | `apps/api/src/resources` | core, contracts | bp-check, bp-postgres |
 | `contracts` | `packages/contracts/src/shared` | sdk | bp-check |
+| `identity` | `apps/api/src/auth`、`apps/api/account` | core, contracts | bp-check, bp-postgres, bp-ui |
 | `core` | `apps/api/src/core`、`apps/api/src/access`、`apps/api/src/data`、`apps/api/src/events`、`apps/api/src/http`、`apps/api/src/arrays` | contracts, sdk | bp-check, bp-postgres |
 | `sdk` | `packages/database` | — | bp-check, bp-postgres |
 | `tests` | `test`、`apps/api/examples` | — | bp-check, bp-postgres, bp-ui |
@@ -53,6 +60,23 @@
 | `docs` | `docs` | — | — |
 
 公共入口、聚合导出、根目录下未列出的文件、`apps/api/test` 直属的跨平台测试、`.github` 工作流默认只读。需要修改这些文件时走仓库维护 PR。单独授权的根锁文件仅支持原地编辑。依赖关系用于回归计算，不会扩大可写范围。
+
+## 账号相关改动怎么分配
+
+| 改动 | 目前走哪个模块 | 审核与验证 |
+| --- | --- | --- |
+| [登录、会话和站点授权](../apps/api/src/auth)、[账号页面和建表脚本](../apps/api/account) | `identity` | 公共能力项目维护，由非作者负责人批准，三端均纳入回归 |
+| [HTTP 装配](../apps/api/src/http/bootstrap.ts)、[请求身份与岗位解析](../apps/api/src/access/access.module.ts) | `core` | 同时改动 `identity` 和 `core` 时分别核对两个模块的批准 |
+| [前端会话与请求封装](../packages/array-designer/src/account.ts) | `editor` | 当前随编辑器共享，代码改动建议邀请账号负责人复核。LoopForge 不会对这个文件单独应用 `identity` 保护 |
+| [三站账号测试](../apps/api/test/accounts.test.ts)、[服务启动入口](../apps/api/src/server.ts) | 仓库维护 PR | 保持父目录只读，账号测试按下文单独运行 |
+
+LoopForge 支持目录和指定的根配置文件。嵌套的单个源码文件不能独立授权，父子目录不能重复分配。后续若将会话客户端和账号测试迁到独立目录，先合入目录变更，再把新路径加入五个项目的 `identity` 模块。
+
+## 按业务需求选项目
+
+- **共效社**负责标准数组和数元规则，**公务侯**负责采用标准、配置产品版本和授权给企业。下发数组定义不授予企业运营明细的读取权限。
+- **企业业务**负责组织人岗、数组采用、岗位办理和经营取数。开发新场景时优先验证已有数组、动作和查询能力。当前仍有企业本地建数组的兼容入口，普通受管数组仅支持登记，款项有专用办理逻辑。
+- **公共能力**维护共用编辑器、身份、请求上下文及跨端契约。**数据平台**维护 SDK 中的版本、组织授权计算、事实写入、查询和事务。涉及授权变化时，同时验证上级收窄权限、岗位交接和旧数据回查。
 
 ## 示例与验收
 
@@ -73,6 +97,36 @@
 | --- | --- |
 | `bp-check` | `pnpm run check` 和 `pnpm test`，包含跨模块边界、接口兼容性、SDK 和工作区测试 |
 | `bp-postgres` | `pnpm run test:postgres`，在临时 PostgreSQL 17 校验迁移、事务、隔离和 HTTP 入口 |
-| `bp-ui` | `pnpm run test:ui:postgres`，通过 Chrome 验证原有业务及三级款项路径 |
+| `bp-ui` | `pnpm run test:ui:postgres`，通过 Chrome 使用演示身份验证仓库盘点和三级款项流程 |
+
+### 单独验证账号与站点隔离
+
+当前工作流没有设置 `BP_ACCOUNT_TEST_URL`，`bp-check` 中的账号用例会跳过。三项检查通过后，涉及登录、会话或角色的改动仍需单独验证。不要在 LoopForge 中填写尚未由 GitHub Actions 生成的检查名。
+
+在已安装依赖的 Linux x64 仓库根目录执行以下命令，使用[临时 PostgreSQL 脚本](../.github/scripts/with-postgres.sh)自动创建和销毁一次性集群。不要连接业务库。
+
+```bash
+pnpm run build
+bash .github/scripts/with-postgres.sh bash -eu <<'SH'
+cd apps/api
+node --input-type=module <<'JS'
+import pg from 'pg'
+import { readFile } from 'node:fs/promises'
+const db = new pg.Client({ connectionString: process.env.PG_TEST_URL })
+await db.connect()
+try {
+  await db.query('CREATE SCHEMA bp_auth')
+  await db.query(await readFile('account/schema.sql', 'utf8'))
+} finally {
+  await db.end()
+}
+JS
+BP_ACCOUNT_TEST_URL="$PG_TEST_URL" node --test build/test/accounts.test.js
+SH
+```
+
+检查输出中“三域单点登录、站点隔离、初始改密、本人岗位、撤权与退出”已通过且跳过数为 0。
+
+### 本地构建与预览
 
 本地使用 Node.js 24、pnpm 11.25.0，在可写的干净构建副本执行 `pnpm install --frozen-lockfile`。受限工作区的仓库根目录只读，直接安装依赖可能失败。独立构建副本不要整体回写到源码。预览时在仓库根执行 `pnpm run build` 构建三个前端及服务端，再按[启动说明](postgres.md)连接独立测试库。只构建 `apps/api` 不会生成三个前端。此工作流不发布应用、不修改 GitHub 分支保护或 LoopForge 权限。
