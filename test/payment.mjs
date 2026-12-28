@@ -216,3 +216,45 @@ test(
     }
   },
 )
+
+test(
+  '消息中心按本人收发，其他岗位用户不可见，优先级和已读回执可回查',
+  { timeout: 75000 },
+  async (t) => {
+    const { page, url, click, capture, choose, errors } = await fixture(t)
+    const actor = (label) => choose('切换演示身份', label)
+    const row = page.locator('.mail-item').filter({ hasText: '进场计划' })
+    try {
+      await page.goto(url)
+      await click('消息中心')
+      await actor('王建明 · 项目经理')
+      await click('写消息')
+      await choose('收件人', '林晓')
+      await choose('优先级', '紧急')
+      await page.getByLabel('标题', { exact: true }).fill('进场计划')
+      await page.getByLabel('正文', { exact: true }).fill('请确认本周的进场材料清单。')
+      await capture('message-compose')
+      await click('发送消息')
+      await row.filter({ hasText: '未读' }).waitFor()
+      await actor('周宁 · 安全员')
+      await page.getByText('暂无收到的消息').waitFor()
+      assert.equal(await row.count(), 0)
+      await actor('林晓 · 材料员')
+      await row.filter({ hasText: '紧急' }).waitFor()
+      await capture('inbox')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await row.click()
+      await page.getByText(/已读于/).waitFor()
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await click('关闭')
+      await page.setViewportSize({ width: 1366, height: 850 })
+      await actor('王建明 · 项目经理')
+      await click('已发送')
+      await row.filter({ hasText: '已读' }).waitFor()
+      assert.deepEqual(errors, [])
+    } catch (e) {
+      console.log(errors, (await page.locator('body').innerText()).slice(-650))
+      throw e
+    }
+  },
+)
