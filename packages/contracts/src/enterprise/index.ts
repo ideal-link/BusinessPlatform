@@ -1,6 +1,9 @@
 export type * from '../shared/index.js'
 export * from './model.js'
 export const enterpriseRoutes = {
+  messageSend: '/api/messages/send',
+  messageList: '/api/messages/list',
+  messageRead: '/api/messages/read',
   enterpriseCatalog: '/api/enterprise/resources',
   enterpriseChange: '/api/enterprise/resources/change',
   matterDetail: '/api/matters/detail',
