@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "node -e \"require('node:fs').rmSync('build/src/modules',{recursive:true,force:true})\" && tsc -p tsconfig.json",
     "check": "tsc --noEmit",
     "start": "node build/src/server.js",
     "test": "node --test build/test/*.test.js build/test/*/*.test.js"

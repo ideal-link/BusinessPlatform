@@ -51,6 +51,11 @@ export interface ResourceData {
   execute(command: ResourceCommand): Promise<number>
 }
 export abstract class DataAdapter {
+  repository?(
+    client: PostData,
+    owner: string,
+    model: import('@ideal-link/database/schema').Model,
+  ): import('@ideal-link/database/schema').Repository
   abstract resources(scope: ResourceScope, request: AdminRequest): ResourceData
   abstract readonly tenantId: string
   abstract readonly companyId: string

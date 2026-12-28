@@ -1,3 +1,9 @@
+import { discoverModels } from './discovery.ts'
+import type { Client } from '@ideal-link/database'
+import type { Model } from '@ideal-link/database/schema'
+export { defineModel, field, manageSchemas } from '@ideal-link/database/schema'
+export { migrateSqlite } from '@ideal-link/database'
+import { manageSchemas } from '@ideal-link/database/schema'
 import { openDatabase } from '@ideal-link/database'
 import type { Database, ResourceScope } from '@ideal-link/database'
 import { mkdir, readFile, rename, stat } from 'node:fs/promises'
@@ -34,6 +40,12 @@ export class LocalDataAdapter extends DataAdapter {
     if (postgres) assert(postgres.postgresUrl, 'POSTGRES_URL_REQUIRED')
   }
   private handle?: Database
+  private readonly clients = new WeakMap<PostData, Client>()
+  repository(client: PostData, owner: string, model: Model) {
+    const bound = this.clients.get(client)
+    assert(bound, 'UNKNOWN_MODEL_CLIENT')
+    return bound.model(owner, model)
+  }
   private current!: Org
 
   private get db() {
@@ -90,7 +102,7 @@ export class LocalDataAdapter extends DataAdapter {
     const client = this.db.forActor({ userId, postId }, request)
     const { catalog, arrayDirectory, recordFact, unitHistory, listOperations, queryRows, combine } =
       client
-    return {
+    const result: PostData = {
       actor,
       operate: client.operate,
       getMatter: client.getMatter,
@@ -106,6 +118,8 @@ export class LocalDataAdapter extends DataAdapter {
       combine,
       baseArrays: async () => client.baseArrays(),
     }
+    this.clients.set(result, client)
+    return result
   }
   async open(folder: string) {
     assert(!this.handle, 'DATABASE_ALREADY_OPEN')
@@ -122,11 +136,24 @@ export class LocalDataAdapter extends DataAdapter {
       },
     )
     // Recover a 0.4 sidecar once, then resume from SDK-managed revisions.
+    const models = await discoverModels()
+    const production = process.env.NODE_ENV === 'production'
+    if (production && this.postgres) {
+      const pending = await manageSchemas('diff', models, {
+        postgresUrl: this.postgres.postgresUrl,
+        tenant: this.tenantId,
+      })
+      assert(Array.isArray(pending) && pending.length === 0, 'MODEL_MIGRATION_REQUIRED')
+    }
     this.handle = await openDatabase({
       ...(this.postgres
         ? { postgresUrl: this.postgres.postgresUrl, requireExisting: existing }
         : { directory: folder }),
       tenant: this.tenantId,
+      schemas: {
+        models,
+        mode: production ? 'verify' : 'apply',
+      },
       organization: staged ?? saved ?? initial(),
       resume: !staged,
     })

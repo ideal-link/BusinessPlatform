@@ -36,6 +36,7 @@
   },
   "description": "Server-side organization and business data SDK powered by ObjectStack",
   "exports": {
+    "./schema": { "types": "./schema.d.mts", "import": "./schema.mjs" },
     ".": {
       "types": "./sdk.d.mts",
       "import": "./sdk.mjs"
@@ -44,6 +45,8 @@
   "types": "./sdk.d.mts",
   "files": [
     "sdk.mjs",
+    "schema.mjs",
+    "schema.d.mts",
     "sdk.d.mts",
     "migrate.mjs",
     "business.mjs",

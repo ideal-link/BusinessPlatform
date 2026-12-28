@@ -73,3 +73,44 @@ test('三个平台只引用本级及共享契约，业务模块不可跨平台�
     }
   }
 })
+
+test('模型归属由目录确定，业务模块只在本目录注入仓库，不能导入其他模块的表定义', async () => {
+  const root = resolve('src/modules')
+  for (const name of await readdir(root, { recursive: true })) {
+    if (!name.endsWith('.ts')) continue
+    const file = join(root, name)
+    const source = await readFile(file, 'utf8')
+    const parts = name.split(sep)
+    const parsed = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true)
+    function visit(node: ts.Node) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'forFeature'
+      ) {
+        assert.equal(parts.length, 3, name)
+        assert.equal(parts[2], parts[1] + '.module.ts', name)
+        assert.deepEqual(
+          node.arguments.map((a) => a.getText(parsed)),
+          ['import.meta.url'],
+          name,
+        )
+      }
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+        const spec = node.moduleSpecifier.text
+        const path = relative(root, resolve(dirname(file), spec)).split(sep)
+        if (path.includes('schemas')) assert.deepEqual(path.slice(0, 2), parts.slice(0, 2), name)
+        if (!node.importClause?.isTypeOnly) {
+          assert(
+            !spec.includes('local.adapter') &&
+              !spec.endsWith('/data/ports.ts') &&
+              !['pg', 'knex', 'node:sqlite', '@ideal-link/database'].includes(spec),
+            name,
+          )
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(parsed)
+  }
+})

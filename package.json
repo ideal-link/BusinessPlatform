@@ -24,7 +24,12 @@
     "demo:payment": "pnpm --filter @ideal-link/database run demo:payment",
     "explore": "pnpm --filter @ideal-link/database run explore",
     "start:postgres": "node apps/api/build/src/server.js --postgres",
-    "migrate:postgres": "node packages/database/migrate.mjs",
+    "migrate:postgres": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js import",
+    "db:check": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js check",
+    "db:diff": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js diff",
+    "db:generate": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js generate",
+    "db:migrate": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js migrate",
+    "db:status": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js status",
     "test:postgres": "pnpm run build && node packages/database/integration/postgres.mjs",
     "test:ui:postgres": "pnpm run build && node packages/database/integration/postgres.mjs --ui"
   },

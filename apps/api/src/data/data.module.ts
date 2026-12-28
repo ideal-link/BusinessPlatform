@@ -7,6 +7,9 @@ import type {
 } from '@nestjs/common'
 import assert from 'node:assert/strict'
 import { DataAdapter, type PlatformOptions } from './ports.ts'
+import type { Model, Repository } from '@ideal-link/database/schema'
+import type { PostData } from './ports.ts'
+import { featureOwner } from './discovery.ts'
 import { LocalDataAdapter } from './local.adapter.ts'
 
 const DATA_DIR = Symbol('DATA_DIR')
@@ -36,6 +39,35 @@ export class RequestQueue implements OnModuleInit, OnModuleDestroy, OnApplicatio
   }
   onApplicationShutdown() {
     return this.data.close()
+  }
+}
+
+export abstract class ModuleData {
+  abstract model(client: PostData, definition: Model): Repository
+}
+
+// Import once inside the owning feature. The owner comes from the module's
+// location and never from a request parameter or the model's declared name.
+@Module({})
+export class FeatureDataModule {
+  static forFeature(moduleUrl: string): DynamicModule {
+    const owner = featureOwner(moduleUrl)
+    return {
+      module: FeatureDataModule,
+      providers: [
+        {
+          provide: ModuleData,
+          inject: [DataAdapter],
+          useFactory: (adapter: DataAdapter): ModuleData => ({
+            model(client, definition) {
+              assert(adapter.repository, 'MODELS_DISABLED')
+              return adapter.repository(client, owner, definition)
+            },
+          }),
+        },
+      ],
+      exports: [ModuleData],
+    }
   }
 }
 

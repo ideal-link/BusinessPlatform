@@ -201,6 +201,7 @@ export type Query = Pagination &
     >
   > & { ownerPath?: string[]; operatorPath?: string[] };
 export interface Client {
+  model(owner: string, model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
   directory(): {
     company: Ref;
     organizationLinks?: OrganizationLink[];
@@ -414,6 +415,12 @@ export interface Database {
   publishOrganization(next: Organization, context?: RequestContext): Promise<number>;
   close(): Promise<void>;
 }
+export function migrateSqlite(options: {
+  filename: string;
+  tenant: string;
+  postgresUrl: string;
+  modules?: import('./schema.mjs').Registration[];
+}): Promise<Record<string, number>>;
 export function openDatabase(
   options: (
     | { directory: string; postgresUrl?: never }
@@ -421,6 +428,7 @@ export function openDatabase(
   ) & {
     tenant: string;
     organization: Organization;
+    schemas?: import('./schema.mjs').SchemaOptions;
     resume?: boolean;
   },
 ): Promise<Database>;

@@ -1,16 +1,18 @@
 // The server opens one tenant handle. Request handlers receive only a post-bound
 // client. The layer resolves membership and grants again on every operation.
 import { bindContext, subscriptionHost } from './data/operations/events.mjs';
-import { schemas } from './data/operations/base-arrays.mjs';
+import { schemas as baseSchemas } from './data/operations/base-arrays.mjs';
 import assert from 'node:assert/strict';
 import { openDataLayer } from './data/service.mjs';
 
+export { migrateSqlite } from './migrate.mjs';
 export async function openDatabase({
   directory,
   postgresUrl,
   requireExisting = false,
   tenant,
   organization,
+  schemas,
   resume = false,
 }) {
   assert.ok(organization, 'ORGANIZATION_REQUIRED');
@@ -20,6 +22,7 @@ export async function openDatabase({
     directory,
     postgresUrl,
     requireExisting,
+    schemas,
     tenant,
     resume,
     organization: structuredClone(organization),
@@ -44,7 +47,7 @@ export async function openDatabase({
     }),
     organization: Object.freeze({
       definitions: () =>
-        Object.entries(schemas).map(([key, [label, fields]]) => ({
+        Object.entries(baseSchemas).map(([key, [label, fields]]) => ({
           key,
           label,
           fields: { ...fields },
@@ -68,6 +71,14 @@ export async function openDatabase({
       const actor = Object.freeze({ tenant, userId, postId });
       layer.directory(actor);
       return Object.freeze({
+        model(owner, model) {
+          const call = (op, input) => layer.modelOperation(actor, owner, model, op, input);
+          return Object.freeze({
+            create: (values) => call('create', { values }),
+            list: (where, page) => call('list', { where, page }),
+            update: (id, where, values) => call('update', { id, where, values }),
+          });
+        },
         directory: () => layer.directory(actor),
         unitHistory: (arrayId, key, beforePolicy) =>
           layer.unitHistory(actor, arrayId, key, beforePolicy),

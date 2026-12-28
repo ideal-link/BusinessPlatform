@@ -1,5 +1,6 @@
 // Explicit opt-in. Never use the application DATABASE_URL as a test database.
 // Use a fresh, verified-empty namespace even on a shared test server.
+import { readdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +33,12 @@ try {
     run(['test/payment.mjs'], { BP_UI_PG_URL: url, BP_TENANT: prefix + '_payments' });
   } else {
     run(['--test', 'packages/database/integration/storage.test.mjs']);
-    run(['--test', 'apps/api/build/test/http.test.js'], { BP_HTTP_PG_URL: url });
+    run(['--test', 'packages/database/test/schema.test.mjs'], { BP_SCHEMA_PG_URL: url });
+    const dir = 'apps/api/build/test/enterprise/';
+    const features = readdirSync(root + dir)
+      .filter((f) => f.endsWith('.test.js'))
+      .map((f) => dir + f);
+    run(['--test', 'apps/api/build/test/http.test.js', ...features], { BP_HTTP_PG_URL: url });
   }
 } finally {
   try {

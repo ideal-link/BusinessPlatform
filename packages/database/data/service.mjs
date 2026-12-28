@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { definitions as referenceModels } from '../phase2/reference.mjs';
+import { openModels } from './schema/store.mjs';
 import { reporting } from './reporting.mjs';
 import { openEngine, attachOvertime } from '../business.mjs';
 import { catalog, compileObjects, STAFF, DOC, EVENT, AUDIT, RELEASE } from './catalog.mjs';
@@ -40,6 +41,7 @@ export async function openDataLayer({
   postgresUrl,
   requireExisting = false,
   tenant,
+  schemas,
   extra = {},
   clock = () => new Date(),
   organization,
@@ -67,6 +69,7 @@ export async function openDataLayer({
       partners,
       resume,
       requireExisting,
+      schemas,
     );
     let closing;
     // Invalidate the old handle as soon as close starts, including synchronous
@@ -96,6 +99,7 @@ async function start(
   partners,
   resume,
   requireExisting,
+  schemas,
 ) {
   const models = catalog(extra);
   const forms = publishForms(models, bindings(extra));
@@ -252,6 +256,7 @@ async function start(
   // Pin the complete field definitions once. New labels or organization extensions
   // change the release hash without overwriting prior configuration.
   const releases = new Map();
+  let runModel;
   try {
     await resources.restore();
     await db.transaction(
@@ -280,6 +285,14 @@ async function start(
       context,
       { require: true },
     );
+    if (schemas)
+      runModel = await openModels(
+        db.getDriverForObject(POLICY).getKnex(),
+        schemas,
+        tenant,
+        session,
+        clock,
+      );
   } catch (error) {
     await db.destroy();
     throw error;
@@ -566,6 +579,11 @@ async function start(
   return {
     ...(org
       ? {
+          modelOperation(actor, owner, model, operation, input) {
+            assert.ok(runModel, 'MODELS_DISABLED');
+            const values = structuredClone(input);
+            return serialize(() => runModel(actor, owner, model, operation, values));
+          },
           resourceCatalog: queued((scope) => resources.catalog(scope, org.policy)),
           resourceExecute: queued(async (scope, cmd, request) => {
             const result = await transaction(async (tx) => {
