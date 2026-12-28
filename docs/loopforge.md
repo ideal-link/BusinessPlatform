@@ -82,6 +82,8 @@ LoopForge 支持目录和指定的根配置文件。嵌套的单个源码文件�
 
 [消息中心](module-data.md)在 `apps/api/src/modules/enterprise/messages/schemas` 声明私有表。在相同目录追加迁移版本，并修改该功能的读写逻辑。接口契约、页面和 [API 升级测试](../apps/api/test/enterprise/messages.test.ts)都归 `enterprise`。无需新增 LoopForge 模块或授予 `core`、`sdk` 写权限。跨端浏览器回归脚本仍由 `tests` 维护。
 
+需要经营取数时，仍在本模块的模型中声明映射。参照[消息中心 V3](message-reports.md)选择允许对外统计的数元并补充测试。通用的组织信息采集、查询和鉴权由 `sdk` 维护，三端共用的授权控件由公共能力项目维护。
+
 业务开发先运行 `pnpm run db:check`，针对独立验证库运行 `pnpm run db:diff`，提交模型版本、业务代码和验证用例。生产迁移由发布人员按租户执行。需要新增字段类型或迁移能力时，在数据平台项目维护 SDK。发现规则和 NestJS 注入由公共能力项目维护。
 
 ## 示例与验收
@@ -103,7 +105,7 @@ LoopForge 支持目录和指定的根配置文件。嵌套的单个源码文件�
 | --- | --- |
 | `bp-check` | `pnpm run check` 和 `pnpm test`，包含跨模块边界、接口兼容性、SDK 和工作区测试 |
 | `bp-postgres` | `pnpm run test:postgres`，在临时 PostgreSQL 17 校验迁移、事务、隔离和 HTTP 入口 |
-| `bp-ui` | `pnpm run test:ui:postgres`，通过 Chrome 使用演示身份验证仓库盘点、三级款项、请假和消息收发 |
+| `bp-ui` | `pnpm run test:ui:postgres`，通过 Chrome 使用演示身份验证仓库盘点、三级款项、请假、消息收发和组合取数 |
 
 ### 单独验证账号与站点隔离
 

@@ -60,12 +60,13 @@ flowchart TD
 | [取数](../apps/api/src/modules/enterprise/query/query.module.ts) | QueryPort | `report` 编排明细、筛选、分组与联合统计 |
 | [平台事件](../apps/api/src/events/events.module.ts) | EventsPort | `events` 供管理员查提交日志，`notify()` 仅供服务端唤醒订阅者 |
 
-普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [本级 DTO 校验](../apps/api/src/modules/enterprise/inputs.ts)、路由、操作的身份要求以及新旧接口测试。运营事实写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。消息正文和已读状态留在[模块私有表](module-data.md)，不写入公共事件日志。
+普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [本级 DTO 校验](../apps/api/src/modules/enterprise/inputs.ts)、路由、操作的身份要求以及新旧接口测试。运营事实写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。消息正文和已读状态留在[模块私有表](module-data.md)，不写入公共事件日志。消息模型 V3 声明三个只读数组。SDK 在写入时保存相应岗位和部门，在取数时按授权将分组聚合下推到原表。已读率按投递归属计算，首次阅读量按实际操作岗位计算。见[取数示例](message-reports.md)。
 
 ## 三级配置与办理
 
 - [演示路径](payment.md)中，共效社、公务侯和企业分别使用 `platform-admin`、`product-admin`、`admin`。服务端将路由绑定到管理层级，核验演示身份后由适配器提供限定范围的 `ResourceData`。上两级的资源接口只返回配置和分配目标，不提供企业岗位客户端。
 - 目录为 `POST /api/{platform|product|enterprise}/resources`，变更在路径后加 `/change`。上两级分别授权给 `gongwuhou` 和当前企业，企业通过 `publish` 分配岗位。授予、收回、发布命令按全局配置修订号检查并发。企业发布另验组织版本。见 [SDK 类型](../packages/database/sdk.d.mts)。
+- 模块取数用 `reportAccess` 在相同目录逐级授权。共效社和公务侯设定权限上限和最少人数，企业为岗位分配统计或受限明细、本部门或全企业范围。上级变更会清除下级分配。个人收件箱按用户隔离，经营取数按岗位授权。
 - [配置事项](matters.md)将数元、动作、前置状态、目标状态与比较规则组成模板。共效社发布后由公务侯和企业继承。办理和回查分别使用 `POST /api/matters/operate` 和 `POST /api/matters/detail`。表单按当前岗位的动作和单据状态生成。
 - 款项采用 `POST /api/payments/operate`、`/api/payments/overview` 和 `/api/payments/detail`，始终按当前任职验证权限。经营取数对事项使用 `current`，对独立登记使用 `actions`。按单号查询显示发起地址和原版本的数元名称，按操作记录显示各次经办人。
 - 保留原企业本地数组和岗位授权。继承数组使用保留的 `res_` 前缀，普通配置发布接口拒绝改写这些绑定及其定义。组织变更仍由组织命令处理。
