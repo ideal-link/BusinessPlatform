@@ -1,3 +1,4 @@
+import { ReportGrants } from './report-grants.js'
 import { account, allowed, businessRequest, enterprise } from './account.js'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Layers3, RefreshCw, CheckCircle2, Boxes } from 'lucide-react'
@@ -173,14 +174,16 @@ export function ResourcePanel({
       await change({ ...command, requestId: retry.current.id })
       retry.current.body = ''
       await load()
-      select(command.key)
+      if (command.op !== 'reportAccess') select(command.key)
       if (command.key === draft?.key) create(undefined)
       status(
-        command.op === 'publish'
-          ? published
-          : command.op === 'grant'
-            ? '已授权，下一级可使用该数组'
-            : '已撤销授权，历史记录保留',
+        command.op === 'reportAccess'
+          ? '经营取数授权已保存，重新进入经营取数即可查看。'
+          : command.op === 'publish'
+            ? published
+            : command.op === 'grant'
+              ? '已授权，下一级可使用该数组'
+              : '已撤销授权，历史记录保留',
       )
     } catch (e) {
       problem(e)
@@ -211,6 +214,9 @@ export function ResourcePanel({
           {note}
         </div>
       )}
+      {catalog?.reports?.length ? (
+        <ReportGrants catalog={catalog} pending={pending} save={save} />
+      ) : null}
       {!catalog ? (
         <p>正在读取数组目录…</p>
       ) : !current ? (

@@ -1,0 +1,38 @@
+.mod-report, .mod-report > .panel {
+  min-width: 0;
+}
+.mod-report .mod-filter, .mod-options {
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.mod-filter {
+  align-items: end;
+}
+.mod-options {
+  min-height: 41px;
+}
+.mod-options label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+.mod-options input[type=checkbox] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.mod-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.mod-scroll table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mod-scroll td:not(:first-child), .mod-scroll th:not(:first-child) {
+  text-align: right;
+}
+.mod-rate { color: #2550ce; font-weight: 600; }
+.mod-note { font-size: 13px; line-height: 1.65; color: var(--muted); }

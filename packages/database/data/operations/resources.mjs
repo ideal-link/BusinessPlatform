@@ -4,6 +4,7 @@ import { plain } from '../units.mjs';
 import { only, code, distinct, registerFacts } from './facts.mjs';
 import { payment } from './payment.mjs';
 import { extendedPayment } from './releases.mjs';
+import { moduleReports } from '../schema/reports.mjs';
 import { RESOURCE } from './models.mjs';
 
 const levels = ['platform', 'product', 'enterprise'];
@@ -276,7 +277,8 @@ function buildPolicy(item, policy) {
 
 // The registry only participates in configuration transactions. Runtime reads
 // use the already compiled policy, including effective branch revocations.
-export function resourceStore({ db, one, digest, options, clock }) {
+export function resourceStore({ db, one, digest, options, clock, models = [] }) {
+  const reports = moduleReports(models);
   let current = { revision: 0, items: {} };
   async function restore() {
     const last = await one(RESOURCE, {}, options, {
@@ -324,6 +326,7 @@ export function resourceStore({ db, one, digest, options, clock }) {
       scope,
       revision: current.revision,
       items,
+      ...(models.length ? { reports: reports.catalog(current, scope) } : {}),
       ...(scope === 'platform' ? { paymentFields: payment.fields } : {}),
       ...(scope !== 'enterprise'
         ? {
@@ -355,57 +358,70 @@ export function resourceStore({ db, one, digest, options, clock }) {
       return { replay: replay.revision_no };
     }
     assert.equal(cmd.revision, current.revision, 'STALE_RESOURCE');
-    const state = { revision: current.revision, items: { ...current.items } };
+    const state = { ...current, items: { ...current.items } };
     const { key, op } = cmd;
-    const item = (state.items[key] = structuredClone(current.items[key] ?? { key }));
-    assert.ok(canUse(item, scope), 'RESOURCE_FORBIDDEN');
-    if (op === 'publish') {
-      if (scope === 'enterprise' && !item.enterprise) {
-        assert.ok(
-          !(policy.arrays ?? []).some(
-            (a) => a.id === instance(key) || a.definition === definition(key),
-          ) && !(key === 'payment' && policy.paymentExtension),
-          'RESOURCE_CONFLICT',
-        );
-      }
-      item[scope] = release(item, scope, cmd, policy);
+    let next = null;
+    if (op === 'reportAccess') {
+      reports.change(state, scope, cmd, policy, target(scope, policy));
     } else {
-      const child = children[scope];
-      assert.ok(child && item[scope] && cmd.target === target(scope, policy), 'INVALID_TARGET');
-      const slot = child + 'Grant';
-      const grant = item[slot];
-      if (op === 'grant') {
-        assert.ok(
-          only(cmd, [...common, 'target', 'actions', 'extend']) &&
-            distinct(cmd.actions) &&
-            cmd.actions.length &&
-            typeof cmd.extend === 'boolean',
-          'INVALID_GRANT',
-        );
-        assert.ok(
-          cmd.actions.every((a) => ceiling(item, scope).includes(a)) &&
-            cmd.actions.includes(actionsFor(item)[0]),
-          'GRANT_WIDENED',
-        );
-        assert.ok(!cmd.extend || scope === 'platform' || item.productGrant.extend, 'GRANT_WIDENED');
-        assert.ok(
-          cmd.extend || (!item[child]?.local.length && !item.enterprise?.local.length),
-          'EXTENSION_IN_USE',
-        );
-        item[slot] = { target: cmd.target, active: true, actions: cmd.actions, extend: cmd.extend };
+      const item = (state.items[key] = structuredClone(current.items[key] ?? { key }));
+      assert.ok(canUse(item, scope), 'RESOURCE_FORBIDDEN');
+      if (op === 'publish') {
+        if (scope === 'enterprise' && !item.enterprise) {
+          assert.ok(
+            !(policy.arrays ?? []).some(
+              (a) => a.id === instance(key) || a.definition === definition(key),
+            ) && !(key === 'payment' && policy.paymentExtension),
+            'RESOURCE_CONFLICT',
+          );
+        }
+        item[scope] = release(item, scope, cmd, policy);
       } else {
-        assert.ok(
-          op === 'revoke' && only(cmd, [...common, 'target']) && grant?.active,
-          'INVALID_GRANT',
-        );
-        grant.active = false;
+        const child = children[scope];
+        assert.ok(child && item[scope] && cmd.target === target(scope, policy), 'INVALID_TARGET');
+        const slot = child + 'Grant';
+        const grant = item[slot];
+        if (op === 'grant') {
+          assert.ok(
+            only(cmd, [...common, 'target', 'actions', 'extend']) &&
+              distinct(cmd.actions) &&
+              cmd.actions.length &&
+              typeof cmd.extend === 'boolean',
+            'INVALID_GRANT',
+          );
+          assert.ok(
+            cmd.actions.every((a) => ceiling(item, scope).includes(a)) &&
+              cmd.actions.includes(actionsFor(item)[0]),
+            'GRANT_WIDENED',
+          );
+          assert.ok(
+            !cmd.extend || scope === 'platform' || item.productGrant.extend,
+            'GRANT_WIDENED',
+          );
+          assert.ok(
+            cmd.extend || (!item[child]?.local.length && !item.enterprise?.local.length),
+            'EXTENSION_IN_USE',
+          );
+          item[slot] = {
+            target: cmd.target,
+            active: true,
+            actions: cmd.actions,
+            extend: cmd.extend,
+          };
+        } else {
+          assert.ok(
+            op === 'revoke' && only(cmd, [...common, 'target']) && grant?.active,
+            'INVALID_GRANT',
+          );
+          grant.active = false;
+        }
       }
+      next =
+        item.enterprise && (scope === 'enterprise' || op !== 'publish')
+          ? buildPolicy(item, policy)
+          : null;
     }
     state.revision++;
-    const next =
-      item.enterprise && (scope === 'enterprise' || op !== 'publish')
-        ? buildPolicy(item, policy)
-        : null;
     await db.insert(
       RESOURCE,
       {
@@ -424,6 +440,7 @@ export function resourceStore({ db, one, digest, options, clock }) {
     return { state, next };
   }
   return {
+    resolveReports: (identity) => reports.resolve(current, identity),
     restore,
     catalog,
     prepare,

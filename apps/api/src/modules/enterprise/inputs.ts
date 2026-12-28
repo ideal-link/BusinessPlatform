@@ -47,6 +47,9 @@ export const unitHistory = z.strictObject({
 })
 export const event = z.strictObject({ arrayId: id, eventId: id })
 export const report = z.strictObject({
+  include: z.array(id).max(11).optional(),
+  details: z.boolean().optional(),
+  page: offset.optional(),
   arrayId: id,
   offset: offset.optional(),
   measure: z.string().optional(),

@@ -37,6 +37,9 @@ export abstract class RecordsPort {
   ): Promise<(Operation & { labels?: Record<string, Unit> }) | null>
 }
 export interface ReportInput {
+  include?: string[]
+  details?: boolean
+  page?: number
   arrayId: string
   where?: Source['where']
   group?: string

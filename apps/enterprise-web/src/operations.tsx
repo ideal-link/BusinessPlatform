@@ -1,3 +1,4 @@
+import { ModuleReport } from './module-report.tsx'
 import { scopes } from './registry.tsx'
 import { useEffect, useState, useRef } from 'react'
 import type { FormEvent } from 'react'
@@ -267,7 +268,7 @@ export function ReportPage() {
   }, [])
   useEffect(() => {
     let live = true
-    if (cur) {
+    if (cur && !cur.report) {
       set(undefined)
       fail(false)
       api<Report>('report', { arrayId, group, measure, offset, where, withPosts: compare })
@@ -325,6 +326,21 @@ export function ReportPage() {
         </div>
       </>
     )
+  if (cur.report)
+    return (
+      <ModuleReport
+        key={cur.id}
+        current={cur}
+        arrays={arrs}
+        onChange={(id) => {
+          togglePosts(false)
+          pick(id)
+          clear()
+          setMetric(undefined)
+          setGroup('')
+        }}
+      />
+    )
   const unit = measure ? cur.fields[measure]?.unit : ''
   const totals = report?.totals.rows ?? []
   return (
@@ -337,7 +353,11 @@ export function ReportPage() {
               数据来源
               <Select
                 label="数据来源"
-                items={arrs.map((a) => [a.id, (a.kind === 'base' ? '基础 · ' : '') + a.label])}
+                items={arrs.map((a) => [
+                  a.id,
+                  (a.report ? a.report.label + ' · ' : a.kind === 'base' ? '基础 · ' : '') +
+                    a.label,
+                ])}
                 value={arrayId}
                 onChange={(k) => {
                   togglePosts(false)

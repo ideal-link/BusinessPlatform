@@ -152,3 +152,86 @@ test('带业务表的旧 SQLite 数据导入 PostgreSQL 后再升级到新版本
   assert.equal(result.quality, 'good');
   await upgraded.close();
 });
+
+test('独立库存模块也能发布取数数组，按部门联合任职统计并阻止未授权查询', async (t) => {
+  const { open } = await setup(t, 'stockstats');
+  const event = {
+    label: '领料',
+    at: 'created_at',
+    units: { quantity: { column: 'qty', label: '领取数量', unit: '件' } },
+  };
+  const reporting = { key: 'inventory', label: '库存领用', arrays: { issue: event } };
+  const reportingModel = (r) =>
+    defineModel({ name: 'item', versions: [{ ...first, reporting: r }] });
+  const bad = (patch) => () =>
+    reportingModel({ ...reporting, arrays: { issue: { ...event, ...patch } } });
+  assert.throws(bad({ at: 'missing' }), /INVALID_MODEL_MAPPING/);
+  assert.throws(
+    bad({ units: { private: { column: 'name', label: '私人备注' } } }),
+    /INVALID_MODEL_MAPPING/,
+  );
+  assert.throws(
+    bad({ units: { bad: { column: 'unmapped', label: '错误数元' } } }),
+    /INVALID_MODEL_MAPPING/,
+  );
+  const model = reportingModel(reporting);
+  const db = await open(model);
+  try {
+    const client = db.forActor(actor),
+      repo = client.model(owner, model);
+    const record = await repo.create({ name: '隐藏的明细', qty: 9 });
+    await assert.rejects(
+      repo.update(record.id, {}, { issue_department: 'wrong' }),
+      /PROTECTED_MODEL_FIELD/,
+    );
+    const arrayId = 'module:inventory:issue';
+    const request = { arrayId, grain: 'current' };
+    const combined = {
+      sources: [
+        { ...request, measures: { items: { op: 'sum', field: 'quantity' } } },
+        { arrayId: 'base:appointment', grain: 'current', measures: { people: { op: 'count' } } },
+      ],
+      groupBy: ['$ownerDepartment'],
+    };
+    await assert.rejects(client.combine(combined), /ARRAY_FORBIDDEN/);
+    async function publish(scope, input) {
+      const { revision, target } = await db.resources.catalog(scope);
+      return db.resources.execute(scope, {
+        key: 'inventory',
+        requestId: 'grant' + revision,
+        revision,
+        op: 'reportAccess',
+        ...(target ? { target } : {}),
+        ...input,
+      });
+    }
+    await publish('platform', { access: 'detail', minimum: 1 });
+    await publish('product', { access: 'detail', minimum: 1 });
+    const grant = (access) =>
+      publish('enterprise', {
+        organizationVersion: 1,
+        posts: [{ post: actor.postId, scope: 'department', access }],
+      });
+    await grant('summary');
+    assert.deepEqual((await client.combine(combined)).rows, [
+      { $ownerDepartment: 'project', items: 9, people: 1 },
+    ]);
+    await assert.rejects(
+      client.queryRows({ ...request, select: ['quantity'] }),
+      /DETAIL_FORBIDDEN/,
+    );
+    await assert.rejects(client.combine({ ...combined, groupBy: ['name'] }), /UNIT_READ_FORBIDDEN/);
+    await grant('detail');
+    await assert.rejects(client.queryRows({ ...request, select: ['name'] }), /UNIT_READ_FORBIDDEN/);
+    const { rows } = await client.queryRows({
+      ...request,
+      select: ['quantity', '$departmentName'],
+    });
+    assert.equal(rows[0].quantity, 9);
+    assert.equal(rows[0].$departmentName, '甲项目部');
+    await publish('product', { access: 'none', minimum: 1 });
+    await assert.rejects(client.combine(combined), /ARRAY_FORBIDDEN/);
+  } finally {
+    await db.close();
+  }
+});

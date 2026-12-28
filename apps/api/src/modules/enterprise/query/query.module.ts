@@ -1,4 +1,5 @@
 import { QueryPort } from '../ports.ts'
+import type { Report } from '@ideal-link/contracts/enterprise'
 import type { ReportInput } from '../ports.ts'
 import { Injectable, Module } from '@nestjs/common'
 import type { Source, Plan } from '@ideal-link/database'
@@ -9,10 +10,66 @@ import type { PostContext } from '../../../access/access.module.ts'
 class QueryService implements QueryPort {
   async report({ log, client }: PostContext, input: ReportInput) {
     const { arrayId, where, offset = 0, measure, group } = input
-    const entry = (await log.sdk('catalog', [], () => client.catalog())).find(
-      (a) => a.id === arrayId,
-    )
+    const catalog = await log.sdk('catalog', [], () => client.catalog())
+    const entry = catalog.find((a) => a.id === arrayId)
     assert(entry && Object.keys(entry.fields).length, 'ARRAY_FORBIDDEN')
+    if (entry.report) {
+      assert(!input.withPosts && !measure, 'INVALID_MEASURE')
+      const ids = [arrayId, ...(input.include ?? [])]
+      assert(new Set(ids).size === ids.length, 'INVALID_ARRAY_SELECTION')
+      const plan: Plan = {
+        sources: [],
+        groupBy:
+          group === '$departmentPost' ? ['$ownerDepartment', '$ownerPost'] : group ? [group] : [],
+        calculate: [],
+        limit: 50,
+        offset: input.page ?? 0,
+      }
+      for (const [i, id] of ids.entries()) {
+        const item = catalog.find((a) => a.id === id)
+        assert(item?.report && item.report.key === entry.report.key, 'ARRAY_FORBIDDEN')
+        const n = 'count_' + i
+        const source: Plan['sources'][number] = {
+          arrayId: id,
+          grain: 'current',
+          where,
+          measures: { [n]: { op: 'count' } },
+        }
+        for (const [j, field] of item.report.indicators.entries()) {
+          const suffix = i + '_' + j
+          const yes = 'yes_' + suffix
+          source.measures[yes] = { op: 'sum', field }
+          plan.calculate!.push(
+            { op: 'sub', left: n, right: yes, as: 'no_' + suffix },
+            { op: 'div', left: yes, right: n, as: 'rate_' + suffix },
+          )
+        }
+        plan.sources.push(source)
+      }
+      // Summary-only roles never issue a detail query, even to populate a hidden tab.
+      const rows: Report['rows'] = input.details
+        ? await client.queryRows({
+            arrayId,
+            grain: 'current',
+            where,
+            select: [
+              '$at',
+              '$ownerDepartment',
+              '$ownerPost',
+              '$departmentName',
+              '$postName',
+              '$policy',
+              '$origin',
+              ...Object.keys(entry.fields),
+            ],
+            limit: 15,
+            offset,
+          })
+        : { rows: [], next: null }
+      const totals = await log.sdk('combine', plan, () => client.combine(plan))
+      return { rows, totals }
+    }
+    assert(!input.include && !input.details && !input.page, 'INVALID_ARRAY_SELECTION')
     const base = entry.kind === 'base'
     const source: Source = { arrayId, grain: base || entry.matter ? 'current' : 'actions', where }
     const detail = {

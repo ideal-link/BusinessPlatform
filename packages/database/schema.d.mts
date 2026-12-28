@@ -6,7 +6,33 @@ export type Field = {
   max?: number;
   values?: readonly string[];
 };
+export type ModelReporting = {
+  key: string;
+  label: string;
+  /** One logical event per row, projected only when its timestamp is present. */
+  arrays: Record<
+    string,
+    {
+      label: string;
+      at: string;
+      /** At creation this denotes the addressee. On first transition it restricts the actor. */
+      subject?: string;
+      units: Record<
+        string,
+        {
+          column: string;
+          label: string;
+          unit?: string;
+          present?: boolean;
+          labels?: Record<string, string>;
+          inverse?: string;
+        }
+      >;
+    }
+  >;
+};
 export type Revision = {
+  reporting?: ModelReporting;
   version: number;
   /** Stable old field key -> new field key. Types and values are preserved. */
   rename?: Record<string, string>;

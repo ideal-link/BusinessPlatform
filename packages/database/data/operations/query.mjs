@@ -1,5 +1,6 @@
 // Read-only, bounded query plans. Only this module builds SQL, on the existing
 // ObjectStack connection and service queue. No SQL fragments come from report authors.
+import { projection } from '../schema/reports.mjs';
 import { isPostgres, rowsFor } from './sql.mjs';
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
@@ -57,7 +58,7 @@ function pagination({ limit = 30, offset = 0 }) {
   );
   return { limit, offset };
 }
-function source(access, plan, tenant, pg) {
+function source(access, plan, tenant, pg, detail = false) {
   const { arrays } = access;
   const ids = plan.arrayIds === undefined ? [plan.arrayId] : plan.arrayIds;
   assert.ok(
@@ -72,7 +73,20 @@ function source(access, plan, tenant, pg) {
   const isBase = ids.length === 1 && typeof ids[0] === 'string' && ids[0].startsWith('base:');
   let spec, independent, field, table, params, filters;
   const events = plan.grain === 'actions';
-  if (isBase) {
+  const module = ids.length === 1 && typeof ids[0] === 'string' && ids[0].startsWith('module:');
+  let order,
+    having = '';
+  if (module) {
+    const binding = access.reports.get(ids[0]);
+    assert.ok(binding, 'ARRAY_FORBIDDEN');
+    assert.equal(plan.grain, 'current', 'INVALID_GRAIN');
+    ({ table, field, spec, params, filters, order, having } = projection(
+      binding,
+      tenant,
+      pg,
+      detail,
+    ));
+  } else if (isBase) {
     const base = access.baseArrays().find((a) => 'base:' + a.key === ids[0]);
     assert.ok(base, 'ARRAY_FORBIDDEN');
     assert.equal(plan.grain, 'current', 'INVALID_GRAIN');
@@ -184,6 +198,9 @@ function source(access, plan, tenant, pg) {
     events,
     independent,
     isBase,
+    module,
+    order,
+    having,
     params,
     from: `FROM ${table} r WHERE ${filters.join(' AND ')}`,
   };
@@ -192,10 +209,13 @@ function source(access, plan, tenant, pg) {
 function measure(src, item) {
   assert.ok(only(item, ['op', 'field']), 'INVALID_MEASURE');
   if (item.op === 'count' && item.field === undefined)
-    return { sql: 'COUNT(*)', unit: src.isBase ? '条' : src.events ? '次' : '笔' };
+    return { sql: 'COUNT(*)', unit: src.isBase || src.module ? '条' : src.events ? '次' : '笔' };
   const f = src.field(item.field);
   if (item.op === 'count')
-    return { sql: `COUNT(${f.sql})`, unit: src.isBase ? '条' : src.events ? '次' : '笔' };
+    return {
+      sql: `COUNT(${f.sql})`,
+      unit: src.isBase || src.module ? '条' : src.events ? '次' : '笔',
+    };
   assert.ok(
     ['integer', 'minutes'].includes(f.type) && ['sum', 'min', 'max'].includes(item.op),
     'INVALID_MEASURE',
@@ -275,7 +295,7 @@ export function createQueries({ db, tenant, session, queued }) {
         plan.select.length <= 48,
       'INVALID_SELECTION',
     );
-    const src = source(session(actor), plan, tenant, pg);
+    const src = source(session(actor), plan, tenant, pg, true);
     const select = [...new Set(['$event', ...plan.select])];
     // A base row ordinal is a display key only. Do not join it to a real event.
     const fields = select.map(
@@ -285,11 +305,13 @@ export function createQueries({ db, tenant, session, queued }) {
         key +
         '"',
     );
-    const order = src.isBase
-      ? 'r.key'
-      : src.events
-        ? 'r.happened_at, r.org_array_id, r.matter_no, r.sequence_no, r.name'
-        : 'r.org_array_id, r.matter_no';
+    const order = src.module
+      ? src.order
+      : src.isBase
+        ? 'r.key'
+        : src.events
+          ? 'r.happened_at, r.org_array_id, r.matter_no, r.sequence_no, r.name'
+          : 'r.org_array_id, r.matter_no';
     return run(plan, `SELECT ${fields.join(', ')} ${src.from} ORDER BY ${order}`, src.params);
   }
 
@@ -329,7 +351,16 @@ export function createQueries({ db, tenant, session, queued }) {
     if (new Set(inputs.map((x) => x.spec.key)).size > 1)
       assert.ok(
         groupBy.every(
-          (k) => Object.hasOwn(action, k) && !['$number', '$state', '$action'].includes(k),
+          (k) =>
+            (Object.hasOwn(action, k) && !['$number', '$state', '$action'].includes(k)) ||
+            inputs.every(
+              (x) =>
+                x.module &&
+                x.spec.group === inputs[0].spec.group &&
+                x.spec.units[k]?.column &&
+                x.spec.units[k].column === inputs[0].spec.units[k]?.column &&
+                x.spec.units[k].present === inputs[0].spec.units[k]?.present,
+            ),
         ),
         'INCOMPATIBLE_DIMENSION',
       );
@@ -344,7 +375,8 @@ export function createQueries({ db, tenant, session, queued }) {
       const positions = dims.map((_, i) => i + 1);
       return (
         `SELECT ${cols.join(', ')} ${src.from}` +
-        (dims.length ? ' GROUP BY ' + positions.join(',') : '')
+        (dims.length ? ' GROUP BY ' + positions.join(',') : '') +
+        src.having
       );
     });
     // Each alias belongs to one input. Fold sparse, pre-aggregated rows by

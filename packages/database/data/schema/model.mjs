@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { defineReporting, validateReporting } from './mapping.mjs';
 import { plain } from '../units.mjs';
 
 export const field = Object.freeze({
@@ -101,13 +102,20 @@ function compile(owner, model) {
   const fields = {},
     indexes = [],
     versions = [];
+  let reporting;
   for (const step of model.versions) {
     assert.ok(
-      only(step, ['version', 'add', 'rename', 'backfill', 'indexes']) &&
+      only(step, ['version', 'add', 'rename', 'backfill', 'indexes', 'reporting']) &&
         step.version === versions.length + 1,
       'INVALID_MODEL_VERSION',
     );
-    const { version, add = {}, rename = {}, backfill = {}, indexes: added = [] } = step;
+    const { version, rename = {}, backfill = {}, indexes: added = [] } = step;
+    assert.ok(step.add === undefined || plain(step.add), 'INVALID_MODEL_STEP');
+    const add = { ...step.add };
+    if (step.reporting !== undefined) {
+      assert.ok(!reporting, 'MODEL_MAPPING_ALREADY_DEFINED');
+      reporting = defineReporting(step.reporting, version, add);
+    }
     assert.ok(
       plain(add) && plain(rename) && plain(backfill) && Array.isArray(added),
       'INVALID_MODEL_STEP',
@@ -141,6 +149,11 @@ function compile(owner, model) {
       assert.ok(version > 1 && Object.hasOwn(add, key) && value != null, 'INVALID_BACKFILL');
       validateValue(fields[key], value);
     }
+    if (reporting) {
+      validateReporting(reporting, fields);
+      for (const k of reporting.protected)
+        assert.ok(!Object.hasOwn(backfill, k), 'INVALID_BACKFILL');
+    }
     const plans = [];
     for (const index of added) {
       assert.ok(
@@ -171,6 +184,7 @@ function compile(owner, model) {
     versions.push({
       version,
       digest,
+      reporting: step.reporting,
       add,
       rename,
       backfill,
@@ -179,7 +193,7 @@ function compile(owner, model) {
       indexes: structuredClone(indexes),
     });
   }
-  return { owner, table, name: model.name, versions, fields };
+  return { owner, table, name: model.name, versions, fields, reporting };
 }
 
 export function defineModel(model) {
@@ -188,10 +202,15 @@ export function defineModel(model) {
 }
 export function registry(models) {
   const result = new Map();
-  const tables = new Set();
+  const tables = new Set(),
+    reports = new Set();
   for (const { owner, model } of models) {
     const spec = compile(owner, structuredClone(model));
     assert.ok(!tables.has(spec.table) && !result.has(model), 'DUPLICATE_MODEL');
+    if (spec.reporting) {
+      assert.ok(!reports.has(spec.reporting.key), 'DUPLICATE_MODEL_MAPPING');
+      reports.add(spec.reporting.key);
+    }
     tables.add(spec.table);
     result.set(model, spec);
   }

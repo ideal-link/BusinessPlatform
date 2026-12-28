@@ -4,6 +4,9 @@ import type { RequestIds } from '@ideal-link/database'
 export type {
   Workflow,
   ResourceCommand,
+  ReportGroup,
+  ReportPost,
+  ReportAccess,
   ResourceCatalog,
   ResourceScope,
   ResourceRelease,

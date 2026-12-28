@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { recoverAddresses } from './recover.mjs';
 import { systemFields } from './model.mjs';
 
 export const ledger = 'bp_model_versions';
@@ -87,7 +88,8 @@ export function plan(registry, tenant, state) {
       target: spec.versions.length,
       pending: spec.versions
         .slice(history.length)
-        .map(({ version, digest, add, rename, backfill, createIndexes }) => ({
+        .map(({ version, digest, add, rename, backfill, createIndexes, reporting }) => ({
+          ...(reporting ? { reporting } : {}),
           version,
           digest,
           add,
@@ -131,6 +133,7 @@ async function apply(tx, tenant, item, step) {
       });
     }
   }
+  if (step.reporting && version > 1) await recoverAddresses(tx, tenant, table, step.reporting);
   for (const index of createIndexes) {
     const keys = ['organization_id', ...index.fields];
     await tx.raw(

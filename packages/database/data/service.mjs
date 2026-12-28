@@ -119,7 +119,9 @@ async function start(
     initialized = false;
   function session(actor) {
     assert.ok(org, 'ORGANIZATION_REQUIRED');
-    return org.resolve(actor);
+    const access = org.resolve(actor);
+    access.reports = resources.resolveReports(access.identity);
+    return access;
   }
   function authorize(actor, key, action) {
     assert.ok(plain(actor) && actor.tenant === tenant && validId(actor.userId), 'FORBIDDEN');
@@ -151,7 +153,6 @@ async function start(
     db.find(object, { ...spec, where: { ...where, organization_id: tenant } }, tx);
   const one = async (object, where, tx, spec) =>
     (await find(object, where, tx, { ...spec, limit: 1 }))[0];
-  const resources = resourceStore({ db, one, digest, options, clock });
   const journal = eventJournal({ db, one, find, tenant, clock, options });
   const baseStore = organizationStore({ db, one, find, digest, clock, options });
   async function publish(
@@ -256,8 +257,9 @@ async function start(
   // Pin the complete field definitions once. New labels or organization extensions
   // change the release hash without overwriting prior configuration.
   const releases = new Map();
-  let runModel;
+  let runModel, resources;
   try {
+    resources = resourceStore({ db, one, digest, options, clock, models: schemas?.models });
     await resources.restore();
     await db.transaction(
       async (ctx) => {
@@ -292,6 +294,7 @@ async function start(
         tenant,
         session,
         clock,
+        (userId) => org.activePosts({ userId, tenant }),
       );
   } catch (error) {
     await db.destroy();

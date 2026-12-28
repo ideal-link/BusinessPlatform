@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { registry, systemFields, validateValue } from './model.mjs';
+import { capture } from './mapping.mjs';
 import { reconcile } from './migrations.mjs';
 
 function validate(spec, values, mode) {
@@ -25,7 +26,7 @@ function validate(spec, values, mode) {
 
 // A capability binds a registered object identity and its on-disk module.
 // No table names, SQL expressions or DDL flow through the request API.
-export async function openModels(knex, schemas, tenant, session, clock) {
+export async function openModels(knex, schemas, tenant, session, clock, activePosts) {
   const catalog = registry(schemas.models);
   await knex.transaction((tx) => reconcile(tx, catalog, tenant, schemas.mode));
   return async (actor, owner, model, op, input) => {
@@ -39,6 +40,7 @@ export async function openModels(knex, schemas, tenant, session, clock) {
       const values = validate(spec, input.values, 'create');
       const record = {
         ...Object.fromEntries(Object.keys(spec.fields).map((k) => [k, values[k] ?? null])),
+        ...capture(spec, identity, values, true, activePosts),
         ...row,
         id: randomUUID(),
         created_by: identity.user.id,
@@ -73,9 +75,20 @@ export async function openModels(knex, schemas, tenant, session, clock) {
       'INVALID_MODEL_OPERATION',
     );
     const changes = validate(spec, input.values, 'update');
+    const captured = capture(spec, identity, changes, false, activePosts);
+    for (const a of Object.values(spec.reporting?.arrays ?? {})) {
+      if (a.at === 'created_at' || !Object.hasOwn(changes, a.at)) continue;
+      assert.ok(
+        changes[a.at] !== null &&
+          where[a.at] === null &&
+          (!a.subject || where[a.subject] === identity.user.id),
+        'INVALID_MODEL_TRANSITION',
+      );
+      changes[a.at] = now;
+    }
     const count = await knex(table)
       .where({ ...where, id: input.id })
-      .update({ ...changes, updated_at: now });
+      .update({ ...changes, ...captured, updated_at: now });
     return count === 1;
   };
 }

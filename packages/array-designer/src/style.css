@@ -423,3 +423,28 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.ra-data .ra-card {
+  margin-bottom: 16px;
+}
+.ra-data summary {
+  cursor: pointer;
+  color: var(--ra-blue);
+  font-weight: 600;
+}
+.ra-data summary small {
+  font-weight: normal;
+  margin-left: 12px;
+}
+.ra-data .ra-grant-row, .ra-data .ra-projections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.ra-data .ra-projections {
+  padding: 14px;
+  background: var(--ra-tint);
+  border-radius: 8px;
+}

@@ -653,7 +653,8 @@ export function createOperations({
           version: a.policy,
           scope: a.scope,
         }));
-      return [...business, ...base];
+      const modules = [...session(actor).reports.values()].map((x) => structuredClone(x.entry));
+      return [...business, ...base, ...modules];
     }),
     arrayDirectory: queued(directory),
     unitHistory: queued(unitHistory),

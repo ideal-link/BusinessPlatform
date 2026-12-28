@@ -3,6 +3,7 @@ import type { EventPage, PlatformEvent } from '@ideal-link/contracts/enterprise'
 import { Empty, useApp } from './shared.tsx'
 
 const names: Record<PlatformEvent['type'], string> = {
+  'resource.reportAccess': '调整经营取数授权',
   'resource.publish': '发布资源',
   'resource.grant': '分配数组',
   'resource.revoke': '收回授权',

@@ -49,7 +49,14 @@ export type OrganizationEvent = OrganizationChange & {
 export interface CatalogEntry {
   id: string;
   label: string;
-  kind: 'base' | 'business';
+  kind: 'base' | 'business' | 'module';
+  report?: {
+    key: string;
+    label: string;
+    access: ReportAccess;
+    minimum: number;
+    indicators: string[];
+  };
   matter?: boolean;
   version: number;
   fields: Record<string, Unit>;
@@ -65,6 +72,8 @@ export interface Unit {
   unit?: string;
   max?: number;
   allowed?: string[];
+  labels?: Record<string, string>;
+  inverse?: string;
   retired?: boolean;
 }
 type Inputs = { write: string[]; required?: string[] };
@@ -296,7 +305,18 @@ export type ResourceItem = {
   outgoing?: ResourceGrant | null;
   arrayId?: string;
 };
+export type ReportAccess = 'summary' | 'detail';
+export type ReportPost = { post: string; scope: 'company' | 'department'; access: ReportAccess };
+export type ReportLimit = { access: ReportAccess; minimum: number };
+export type ReportGroup = {
+  key: string;
+  label: string;
+  arrays: { label: string; fields: Record<string, Unit> }[];
+  ceiling?: ReportLimit;
+  own?: ReportLimit | { posts: ReportPost[] };
+};
 export type ResourceCatalog = {
+  reports?: ReportGroup[];
   scope: ResourceScope;
   revision: number;
   items: ResourceItem[];
@@ -320,6 +340,8 @@ export type ResourceCommand = { key: string; requestId: string; revision: number
       readers?: string[];
       organizationVersion?: number;
     }
+  | { op: 'reportAccess'; target: string; access: ReportAccess | 'none'; minimum: number }
+  | { op: 'reportAccess'; organizationVersion: number; posts: ReportPost[] }
   | { op: 'grant'; target: string; actions: string[]; extend: boolean }
   | { op: 'revoke'; target: string }
 );
@@ -346,7 +368,7 @@ export type PlatformEvent = {
       };
     }
   | {
-      type: 'resource.publish' | 'resource.grant' | 'resource.revoke';
+      type: 'resource.publish' | 'resource.grant' | 'resource.revoke' | 'resource.reportAccess';
       data: { scope: ResourceScope; key: string; revision: number };
     }
   | {
