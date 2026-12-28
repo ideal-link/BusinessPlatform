@@ -20,5 +20,12 @@ export default defineModel({
         { fields: ['created_by', 'created_at'] },
       ],
     },
+    {
+      version: 2,
+      rename: { subject: 'title' },
+      add: { priority: field.enum(['normal', 'urgent']) },
+      backfill: { priority: 'normal' },
+      indexes: [{ fields: ['recipient', 'read_at', 'created_at'] }],
+    },
   ],
 })

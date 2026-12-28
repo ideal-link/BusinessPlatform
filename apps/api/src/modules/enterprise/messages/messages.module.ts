@@ -9,6 +9,7 @@ import Message from './schemas/message.schema.ts'
 const send = z.strictObject({
   requestId: z.string().uuid(),
   recipient: z.string().min(1).max(128),
+  priority: z.enum(['normal', 'urgent']).default('normal'),
   title: z.string().trim().min(1).max(100),
   body: z.string().trim().min(1).max(4000),
 })
@@ -31,7 +32,10 @@ export class MessageOperations {
       const [prior] = await store.list({ created_by: client.actor.userId, request_id: requestId })
       if (prior) {
         assert(
-          prior.recipient === input.recipient && prior.subject === title && prior.body === body,
+          prior.recipient === input.recipient &&
+            prior.title === title &&
+            prior.priority === input.priority &&
+            prior.body === body,
           'REQUEST_CONFLICT',
         )
         return { id: prior.id }
@@ -41,7 +45,8 @@ export class MessageOperations {
         sender_name: client.actor.name,
         recipient: input.recipient,
         recipient_name: String(recipient.name),
-        subject: title,
+        title,
+        priority: input.priority,
         body,
       })
       return { id: record.id }
@@ -54,7 +59,8 @@ export class MessageOperations {
     return {
       rows: records.slice(0, 15).map((row) => ({
         id: row.id,
-        title: row.subject,
+        title: row.title,
+        priority: row.priority,
         body: row.body,
         sender: row.sender_name,
         recipient: row.recipient_name,
