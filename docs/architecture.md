@@ -51,6 +51,7 @@ flowchart TD
 | --- | --- | --- |
 | [三级配置](../apps/api/src/resources/resources.module.ts) | ResourcesPort | `platform`、`product`、`enterprise` 各有 `Catalog` 读目录和 `Change` 发布、授权或撤权 |
 | [通用事项](../apps/api/src/modules/enterprise/matters/matters.module.ts) | MattersPort | `matterOperate` 办理、`matterDetail` 查询单据和历史，兼容 `paymentOperate`、`paymentDetail` |
+| [消息中心](../apps/api/src/modules/enterprise/messages/messages.module.ts) | MessageOperations | `messageSend` 发送、`messageList` 本人收发、`messageRead` 确认已读 |
 | [款项](../apps/api/src/modules/enterprise/payments/payments.module.ts) | PaymentsPort | `paymentOverview` 按款项口径汇总 |
 | [工作台](../apps/api/src/modules/enterprise/workspace/workspace.module.ts) | WorkspacePort | `state` 按身份返回配置或授权目录 |
 | [组织](../apps/api/src/modules/enterprise/organization/organization.module.ts) | OrganizationPort | `orgPreview`、`orgExecute`、`orgHistory` 管理部门、人岗和变更记录 |
@@ -59,7 +60,7 @@ flowchart TD
 | [取数](../apps/api/src/modules/enterprise/query/query.module.ts) | QueryPort | `report` 编排明细、筛选、分组与联合统计 |
 | [平台事件](../apps/api/src/events/events.module.ts) | EventsPort | `events` 供管理员查提交日志，`notify()` 仅供服务端唤醒订阅者 |
 
-普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [本级 DTO 校验](../apps/api/src/modules/enterprise/inputs.ts)、路由、操作的身份要求以及新旧接口测试。新增写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。
+普通业务优先使用[数组配置](../apps/enterprise-web/src/catalog.tsx)与[岗位录入](../apps/enterprise-web/src/operations.tsx)。新增通用能力时先定义接口，在对应模块绑定实现，再补充 [本级 DTO 校验](../apps/api/src/modules/enterprise/inputs.ts)、路由、操作的身份要求以及新旧接口测试。运营事实写入要在 SDK 事务中登记事件，并在提交后唤醒订阅者。消息正文和已读状态留在[模块私有表](module-data.md)，不写入公共事件日志。
 
 ## 三级配置与办理
 
@@ -75,6 +76,7 @@ flowchart TD
 
 - 管理员取得 `AdminData`，可以执行组织命令、预览和发布配置。数组配置发布不能改动人员和任职。
 - 岗位取得 `PostData`，只能使用已绑定身份的查询和登记能力。SDK 在操作时复核任职、授权和版本。
+- [模块数据仓库](module-data.md)通过 `FeatureDataModule.forFeature(import.meta.url)` 绑定所属目录。企业模块以岗位客户端和已注册模型获取读写能力。表结构由 Schema SDK 统一检查和升级，复用 ObjectStack 驱动的连接。
 - [请求队列](../apps/api/src/data/data.module.ts)将身份解析、执行和快照刷新放在同一排队操作内。进程持有一个租户句柄，跨进程启动同租户 PostgreSQL 实例时数据库会话锁会拒绝第二个写入者。
 
 替换存储时实现 `DataAdapter`，通过 `openPlatform(folder, { adapter })` 或 `startServer(folder, port, { adapter })` 注入。[测试中的替代实现](../apps/api/test/architecture.test.ts)可在空目录运行工作台。未来如需独立部署数据服务，可在适配器里转换请求与返回值。跨进程只传身份上下文和业务参数，数据库句柄、调用日志和客户端对象留在各自进程中。

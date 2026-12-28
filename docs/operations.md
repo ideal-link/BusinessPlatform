@@ -38,6 +38,7 @@ DATA_DIR=./var/second PORT=3281 pnpm start
 | `pnpm run check` | 共享契约、前端和 API 的 TypeScript 检查 |
 | `pnpm run build` | 构建全部应用和契约。只构建服务端用 `pnpm run build:server` |
 | `pnpm run start:postgres` | 从 `DATABASE_URL` 连接 PostgreSQL，缺少配置就退出 |
+| `pnpm run db:diff` / `pnpm run db:migrate` / `pnpm run db:status` | 预览、升级和核对[业务模块表](module-data.md)，生产环境先停服迁移再启动 |
 | `pnpm run migrate:postgres ./var/demo.sqlite` | 离线迁移标准库到指定租户，逐行核验，见[操作步骤](postgres.md) |
 | `pnpm run test:postgres` / `pnpm run test:ui:postgres` | 在 `PG_TEST_URL` 指定的临时验证环境运行数据库与接口测试、两条浏览器流程 |
 | `pnpm test` | 构建并运行 [数据层](../packages/database/test)、[API](../apps/api/test) 和 [工作区边界测试](../test/workspace.test.mjs) |

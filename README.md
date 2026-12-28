@@ -4,7 +4,7 @@
 
 ## 选择数据库
 
-团队联调推荐 PostgreSQL。设置 `DATABASE_URL` 后执行 `pnpm run build`，首次部署先[初始化统一账号](docs/accounts.md)，再执行 `pnpm run start:postgres`。现有 SQLite 用户先看[PostgreSQL 启动与迁移](docs/postgres.md)，完成一次停机导入。数据库切换不改变三个管理入口或岗位 SDK 的使用方式。
+团队联调推荐 PostgreSQL。设置 `DATABASE_URL` 后执行 `pnpm run build`，首次部署先[初始化统一账号](docs/accounts.md)，按[模块升级流程](docs/module-data.md)执行 `pnpm run db:migrate`，再执行 `pnpm run start:postgres`。现有 SQLite 用户先看[PostgreSQL 启动与迁移](docs/postgres.md)，完成一次停机导入。数据库切换不改变三个管理入口或岗位 SDK 的使用方式。
 
 ## 本机启动
 
@@ -32,6 +32,10 @@ pnpm run demo
 ## 用配置验证请假
 
 在共效社点「新建请假事项」，逐级授权后到企业「继承数组」分配办理岗位。进入「事项办理」申请 3 天，批准 2 天，再销假。总经理从经营取数看到 **1 单、3 次动作、批准 2 天**。请假只提供[一份配置](apps/platform-admin/src/templates/leave.json)，使用共用的事项办理页面、接口和表。参见[请假操作及其他事项配置](docs/matters.md)。
+
+## 用消息中心验证模块独立建表
+
+进入「消息中心」，以王建明的身份给林晓发一条紧急消息。切到林晓打开消息，再回到王建明的「已发送」查看已读时间。消息中心通过[模块自己的表定义](apps/api/src/modules/enterprise/messages/schemas/message.schema.ts)建表，V2 把标题字段改名并给旧消息补上普通优先级。见[建表与迁移指南](docs/module-data.md)。
 
 ## 试一次到货清点
 

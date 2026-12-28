@@ -24,9 +24,12 @@ export DATABASE_URL='postgresql://platform@127.0.0.1:55432/business_platform'
 export BP_TENANT=demo
 ```
 
-**已有 SQLite 数据时先迁移，再启动服务。** 新库及升级后的旧库均需[初始化统一账号](accounts.md)，每个租户只需一次。
+**已有 SQLite 数据时先迁移，再启动服务。** 新库及升级后的旧库均需[初始化统一账号](accounts.md)，每个租户只需一次。每次发布按[模块迁移指南](module-data.md)核对待执行版本。`NODE_ENV=production` 时需先停服并完成业务表升级。
 
 ```sh
+pnpm run db:diff
+pnpm run db:migrate
+pnpm run db:status
 pnpm run start:postgres
 ```
 
@@ -42,12 +45,13 @@ pnpm run start:postgres
 
 ## 停机迁移 SQLite
 
-1. 确保已停止所有写入，备份整个 `DATA_DIR`。保留原文件和原程序。脚本面向 0.7 或 0.8 的完整标准表结构。更早版本先按[升级说明](operations.md)在备份副本上完成 SQLite 升级。带有额外旧表单物理列或额外表时，脚本会拒绝导入，需先核对映射。
+1. 确保已停止所有写入，备份整个 `DATA_DIR`。保留原文件和原程序。脚本面向 0.7 或 0.8 的完整标准表结构。更早版本先按[升级说明](operations.md)在备份副本上完成 SQLite 升级。已登记的模块表按源版本复制、校验，再升级到当前版本。未登记的额外表或旧表单物理列会导致导入中止，需先核对映射。向空库导入时先执行导入命令，避免先将目标库的模型升级到高于源库的版本。
 2. 指定目标 PostgreSQL 连接和相同的租户编号。以 `demo` 为例，使用下面的命令。已有库无需设置 `BP_SEED_DEMO`。
 
 ```sh
 export BP_TENANT=demo
 pnpm run migrate:postgres ./var/demo.sqlite
+pnpm run db:status
 pnpm run start:postgres
 ```
 

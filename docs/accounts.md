@@ -4,13 +4,14 @@ PostgreSQL 模式下，三个应用共用账号中心和服务端会话，可分
 
 ## 初始化
 
-先编译项目，设置服务端的 DATABASE_URL 和 BP_TENANT。数据库管理员在应用库内为应用角色预建 bp_auth schema。以应用角色执行以下命令。示例假定 psql 已配置同一目标库和账号。
+已有 SQLite 数据时先按[停机迁移](postgres.md)导入到空目标库。首次部署编译项目，设置服务端的 DATABASE_URL 和 BP_TENANT。数据库管理员在应用库内为应用角色预建 bp_auth schema。以应用角色执行以下命令。示例假定 psql 已配置同一目标库和账号。
 
 ```sh
 psql -v ON_ERROR_STOP=1 -f apps/api/account/schema.sql
 read -rs -p '首个账号的临时密码（16 至 128 位）' INITIAL_PASSWORD
 printf '%s' "$INITIAL_PASSWORD" | node apps/api/build/src/auth/setup.js owner
 unset INITIAL_PASSWORD
+pnpm run db:migrate
 pnpm run start:postgres
 ```
 

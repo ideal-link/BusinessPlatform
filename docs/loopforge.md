@@ -78,6 +78,12 @@ LoopForge 支持目录和指定的根配置文件。嵌套的单个源码文件�
 - **企业业务**负责组织人岗、数组采用、岗位办理和经营取数。开发新场景时优先验证已有数组、动作和查询能力。单次采集走独立登记，多次办理走[配置事项](matters.md)。共效社可直接导入配置，内置[模板](../apps/platform-admin/src/templates)由共效社项目维护。款项复用通用事项接口并保留专用金额校验和汇总。
 - **公共能力**维护共用编辑器、身份、请求上下文及跨端契约。**数据平台**维护 SDK 中的版本、组织授权计算、事实写入、查询和事务。涉及授权变化时，同时验证上级收窄权限、岗位交接和旧数据回查。
 
+### 企业业务可以独立升级模块表
+
+[消息中心](module-data.md)在 `apps/api/src/modules/enterprise/messages/schemas` 声明私有表。在相同目录追加迁移版本，并修改该功能的读写逻辑。接口契约、页面和 [API 升级测试](../apps/api/test/enterprise/messages.test.ts)都归 `enterprise`。无需新增 LoopForge 模块或授予 `core`、`sdk` 写权限。跨端浏览器回归脚本仍由 `tests` 维护。
+
+业务开发先运行 `pnpm run db:check`，针对独立验证库运行 `pnpm run db:diff`，提交模型版本、业务代码和验证用例。生产迁移由发布人员按租户执行。需要新增字段类型或迁移能力时，在数据平台项目维护 SDK。发现规则和 NestJS 注入由公共能力项目维护。
+
 ## 示例与验收
 
 新增公务侯查询只需以下四个目录。
@@ -97,7 +103,7 @@ LoopForge 支持目录和指定的根配置文件。嵌套的单个源码文件�
 | --- | --- |
 | `bp-check` | `pnpm run check` 和 `pnpm test`，包含跨模块边界、接口兼容性、SDK 和工作区测试 |
 | `bp-postgres` | `pnpm run test:postgres`，在临时 PostgreSQL 17 校验迁移、事务、隔离和 HTTP 入口 |
-| `bp-ui` | `pnpm run test:ui:postgres`，通过 Chrome 使用演示身份验证仓库盘点、三级款项和请假流程 |
+| `bp-ui` | `pnpm run test:ui:postgres`，通过 Chrome 使用演示身份验证仓库盘点、三级款项、请假和消息收发 |
 
 ### 单独验证账号与站点隔离
 
