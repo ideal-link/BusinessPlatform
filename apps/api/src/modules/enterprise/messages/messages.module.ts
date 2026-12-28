@@ -82,7 +82,9 @@ export class MessageOperations {
         await store.update(id, { recipient, read_at: null }, { read_at: readAt }),
         'MESSAGE_NOT_FOUND',
       )
-      return { readAt }
+      // The SDK timestamps the first transition together with its actual organization.
+      const [saved] = await store.list({ id, recipient })
+      return { readAt: saved.read_at }
     })
   }
   readonly actions = {

@@ -1,5 +1,10 @@
 import { defineModel, field } from '../../../../data/schema.ts'
 
+const priority = {
+  column: 'priority',
+  label: '优先级',
+  labels: { normal: '普通', urgent: '紧急' },
+}
 export default defineModel({
   name: 'message',
   versions: [
@@ -26,6 +31,37 @@ export default defineModel({
       add: { priority: field.enum(['normal', 'urgent']) },
       backfill: { priority: 'normal' },
       indexes: [{ fields: ['recipient', 'read_at', 'created_at'] }],
+    },
+    {
+      version: 3,
+      reporting: {
+        key: 'messages',
+        label: '消息收发与阅读',
+        arrays: {
+          sent: { label: '发送量', at: 'created_at', units: { priority } },
+          delivered: {
+            label: '接收量',
+            at: 'created_at',
+            subject: 'recipient',
+            units: {
+              priority,
+              acknowledged: {
+                label: '已读',
+                inverse: '未读',
+                column: 'read_at',
+                present: true,
+                unit: '条',
+              },
+            },
+          },
+          opened: { label: '首次阅读量', at: 'read_at', subject: 'recipient', units: { priority } },
+        },
+      },
+      indexes: [
+        { fields: ['sent_department', 'sent_post', 'created_at'] },
+        { fields: ['delivered_department', 'delivered_post', 'created_at'] },
+        { fields: ['opened_department', 'opened_post', 'read_at'] },
+      ],
     },
   ],
 })
