@@ -82,6 +82,51 @@ function freeze(obj) {
   return obj;
 }
 
+// Classify the effective schema, outside immutable revision digests. The SDK
+// generates event snapshot columns. Only module-defined columns need a policy.
+function validateClassification(policy, fields, reporting) {
+  assert.ok(plain(policy), 'MODEL_CLASSIFICATION_REQUIRED');
+  if (policy.kind === 'private') {
+    assert.ok(
+      only(policy, ['kind', 'reason']) && typeof policy.reason === 'string' &&
+        policy.reason.trim().length > 0 && !reporting,
+      'INVALID_PRIVATE_MODEL',
+    );
+    return;
+  }
+  assert.ok(policy.kind === 'business' || policy.kind === 'mixed', 'INVALID_MODEL_CLASSIFICATION');
+  assert.ok(reporting, 'MODEL_REPORTING_REQUIRED');
+  const mapped = new Set();
+  for (const event of Object.values(reporting.arrays)) {
+    assert.ok(Object.keys(event.units).length > 0, 'MODEL_UNITS_REQUIRED');
+    if (event.at !== 'created_at') mapped.add(event.at);
+    if (event.subject) mapped.add(event.subject);
+    for (const unit of Object.values(event.units)) mapped.add(unit.column);
+  }
+  if (policy.kind === 'business') {
+    assert.ok(only(policy, ['kind']), 'INVALID_MODEL_CLASSIFICATION');
+    return;
+  }
+  const { reportingFields, privateFields } = policy;
+  assert.ok(
+    only(policy, ['kind', 'reportingFields', 'privateFields']) &&
+      Array.isArray(reportingFields) && reportingFields.length &&
+      Array.isArray(privateFields) && privateFields.length,
+    'MIXED_MODEL_FIELDS_REQUIRED',
+  );
+  const declared = [...reportingFields, ...privateFields];
+  const columns = Object.keys(fields).filter((key) => !reporting.protected.has(key));
+  assert.ok(
+    new Set(declared).size === declared.length && declared.length === columns.length &&
+      columns.every((key) => declared.includes(key)),
+    'INVALID_MIXED_MODEL_FIELDS',
+  );
+  assert.ok(
+    reportingFields.length === mapped.size && reportingFields.every((key) => mapped.has(key)),
+    'MIXED_MODEL_MAPPING_MISMATCH',
+  );
+}
+
 function compile(owner, model) {
   const parts = typeof owner === 'string' ? owner.split('.') : [];
   assert.ok(
@@ -91,7 +136,7 @@ function compile(owner, model) {
     'INVALID_MODEL_OWNER',
   );
   assert.ok(
-    only(model, ['name', 'versions']) &&
+    only(model, ['name', 'versions', 'classification']) &&
       code(model.name) &&
       Array.isArray(model.versions) &&
       model.versions.length,
@@ -193,6 +238,7 @@ function compile(owner, model) {
       indexes: structuredClone(indexes),
     });
   }
+  validateClassification(model.classification, fields, reporting);
   return { owner, table, name: model.name, versions, fields, reporting };
 }
 
