@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
-import { defineModel, field, registry } from '../schema/model.mjs';
+import { defineModel, field, ownerParts, registry } from '../schema/model.mjs';
 import { outsideTransaction, scopedTransaction } from '../schema/transaction.mjs';
 import { validate } from '../schema/store.mjs';
 import { plain } from '../units.mjs';
@@ -30,7 +31,26 @@ const receipt = defineModel({
     },
   ],
 });
-const registration = { owner: 'platform.provisioning', model: receipt };
+// Idempotent model-only transactions do not need a tenant reservation.
+const journal = defineModel({
+  name: 'transaction_receipt',
+  classification: {
+    kind: 'private',
+    reason: 'Replay the result of a committed server transaction.',
+  },
+  versions: [
+    {
+      version: 1,
+      add: {
+        command_key: field.text(),
+        fingerprint: field.text(),
+        result_json: field.text({ max: 65535 }),
+      },
+      indexes: [{ fields: ['command_key'], unique: true }],
+    },
+  ],
+});
+const internal = [receipt, journal].map((model) => ({ owner: 'platform.provisioning', model }));
 const key = (value) => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
 const canonical = (value) =>
   Array.isArray(value)
@@ -46,6 +66,22 @@ const hash = (value) =>
   createHash('sha256')
     .update(JSON.stringify(canonical(value)))
     .digest('hex');
+function json(value) {
+  const encoded = JSON.stringify(value);
+  assert.ok(encoded && isDeepStrictEqual(value, JSON.parse(encoded)), 'TRANSACTION_JSON_REQUIRED');
+  return encoded;
+}
+
+function request(owner, accountId, grant, { requestId, input }) {
+  assert.ok(key(requestId) && plain(input), 'INVALID_REQUEST');
+  const snapshot = JSON.parse(json(input));
+  return {
+    input: snapshot,
+    command_key: hash([owner, requestId]),
+    fingerprint: hash([accountId, grant, snapshot]),
+  };
+}
+
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
 
 async function insert(query, spec, tenant, actor, values) {
@@ -83,9 +119,10 @@ export async function openTenantRegistry({
 }) {
   assert.ok(mode === 'apply' || mode === 'verify', 'INVALID_SCHEMA_MODE');
   const target = { tenant, directory, postgresUrl };
-  const registrations = [registration, ...models];
+  const registrations = [...internal, ...models];
   const specs = registry(registrations);
-  const log = specs.get(receipt);
+  const reservations = specs.get(receipt);
+  const results = specs.get(journal);
   const inputs = new Map();
   for (const { model, principal, expiresAt } of models) {
     const spec = specs.get(model);
@@ -116,9 +153,25 @@ export async function openTenantRegistry({
     tail = task.catch(() => {});
     return task;
   }
-  function bind({ owner, accountId }) {
+  function bind({ owner, accountId, tenantGrant }) {
+    // Only the trusted host supplies a grant. Business code cannot redirect
+    // creation to another tenant, even by changing its transaction input.
+    let grant;
+    if (tenantGrant !== undefined) {
+      ownerParts(owner);
+      const { tenant: destination, companyId, subjectKey } = tenantGrant;
+      assert.ok(
+        typeof destination === 'string' &&
+          /^[a-z][a-z0-9_-]{0,39}$/.test(destination) &&
+          destination !== tenant &&
+          key(companyId) &&
+          key(subjectKey),
+        'INVALID_TENANT_GRANT',
+      );
+      grant = Object.freeze({ tenant: destination, companyId, subjectKey });
+    }
     assert.ok(
-      key(accountId) && [...inputs.values()].some((s) => s.owner === owner),
+      key(accountId) && (grant || [...inputs.values()].some((s) => s.owner === owner)),
       'MODEL_FORBIDDEN',
     );
     function resolve(model) {
@@ -138,10 +191,7 @@ export async function openTenantRegistry({
       assert.ok(row, 'ROW_UNAVAILABLE');
       return { ...row };
     }
-    function transition({ model, id, where, values }) {
-      const spec = resolve(model);
-      where = structuredClone(where);
-      values = structuredClone(values);
+    function transition(spec, id, where, values) {
       assert.ok(key(id) && plain(where) && Object.keys(where).length, 'PRECONDITION_REQUIRED');
       validate(spec, where, 'where');
       validate(spec, values, 'update');
@@ -149,17 +199,13 @@ export async function openTenantRegistry({
       if (spec.expiresAt) assert.ok(!Object.hasOwn(values, spec.expiresAt), 'IMMUTABLE_EXPIRY');
       return { spec, id, where, values };
     }
-    async function apply(query, { spec, id, where, values }, checkExpiry) {
+    async function apply(query, { spec, id, where, values }, observe) {
       const entries = Object.entries({ ...values, updated_at: new Date().toISOString() });
       const conditions = ['organization_id=?', 'id=?', quote(spec.principal) + '=?'];
       const args = [...entries.map(([, v]) => v), tenant, id, accountId];
       for (const [k, v] of Object.entries(where)) {
         conditions.push(quote(k) + (v === null ? ' IS NULL' : '=?'));
         if (v !== null) args.push(v);
-      }
-      if (checkExpiry && spec.expiresAt) {
-        conditions.push(quote(spec.expiresAt) + '>?');
-        args.push(new Date().toISOString());
       }
       const rows = await query(
         'UPDATE ' +
@@ -168,14 +214,16 @@ export async function openTenantRegistry({
           entries.map(([k]) => quote(k) + '=?').join(',') +
           ' WHERE ' +
           conditions.join(' AND ') +
-          ' RETURNING id',
+          ' RETURNING ' +
+          (spec.expiresAt ? quote(spec.expiresAt) : 'id'),
         args,
       );
       assert.equal(rows.length, 1, 'TRANSITION_REJECTED');
+      observe(spec, rows[0]);
     }
-    function operations(run, checkExpiry) {
+    function repository(model, run, observe) {
       return Object.freeze({
-        create(model, values) {
+        create(values) {
           const copy = structuredClone(values);
           return run((query) => {
             const spec = resolve(model);
@@ -184,107 +232,119 @@ export async function openTenantRegistry({
             return insert(query, spec, tenant, accountId, copy);
           });
         },
-        read(model, id) {
-          return run((query) => {
+        get(id) {
+          return run(async (query) => {
             const spec = resolve(model);
             assert.ok(key(id), 'INVALID_ID');
-            return read(query, spec, id);
+            const row = await read(query, spec, id);
+            observe(spec, row);
+            return row;
           });
         },
-        update({ model, id, where, values }) {
-          const copy = {
-            model,
-            id,
-            where: structuredClone(where),
-            values: structuredClone(values),
-          };
-          return run((query) => apply(query, transition(copy), checkExpiry));
+        update(id, where, values) {
+          const filter = structuredClone(where),
+            changes = structuredClone(values);
+          return run((query) =>
+            apply(query, transition(resolve(model), id, filter, changes), observe),
+          );
         },
       });
     }
-    function scoped(query, work, checkExpiry = false) {
-      return scopedTransaction(
-        (dispatch) => operations((op) => dispatch(() => op(query)), checkExpiry),
-        work,
+
+    async function run({ query, bootstrap }, cmd, work) {
+      if (cmd) {
+        const [prior] = await query(
+          'SELECT fingerprint,result_json FROM ' +
+            quote(results.table) +
+            ' WHERE organization_id=? AND command_key=?',
+          [tenant, cmd.command_key],
+        );
+        if (prior) {
+          assert.ok(prior.fingerprint === cmd.fingerprint, 'REQUEST_CONFLICT');
+          return JSON.parse(prior.result_json).value;
+        }
+      }
+      let reserved = false,
+        initialized = false,
+        expires = Infinity;
+      function observe(spec, row) {
+        if (spec.expiresAt) expires = Math.min(expires, Date.parse(row[spec.expiresAt]));
+      }
+      function checkExpiry() {
+        assert.ok(expires > Date.now(), 'TRANSACTION_EXPIRED');
+      }
+      // All steps share one queue, including those run before createTenant.
+      const value = await scopedTransaction(
+        (dispatch) => ({
+          model: (model) => repository(model, (op) => dispatch(() => op(query)), observe),
+          createTenant: () =>
+            dispatch(async () => {
+              assert.ok(grant, 'TENANT_CREATION_FORBIDDEN');
+              assert.ok(cmd, 'REQUEST_REQUIRED');
+              assert.ok(!reserved, 'TENANT_ALREADY_RESERVED');
+              checkExpiry();
+              const { tenant: destination, companyId, subjectKey } = grant;
+              const subject = hash(subjectKey);
+              const existing = await query(
+                'SELECT 1 FROM ' +
+                  quote(reservations.table) +
+                  ' WHERE tenant_key=? OR company_key=? OR subject_key=? OR command_key=?',
+                [destination, companyId, subject, cmd.command_key],
+              );
+              assert.equal(existing.length, 0, 'TENANT_CONFLICT');
+              await insert(query, reservations, tenant, accountId, {
+                command_key: cmd.command_key,
+                fingerprint: cmd.fingerprint,
+                tenant_key: destination,
+                company_key: companyId,
+                subject_key: subject,
+              });
+              reserved = true;
+              return Object.freeze({
+                tenant: destination,
+                companyId,
+                initOrganization(organization) {
+                  const policy = structuredClone(organization);
+                  return dispatch(async () => {
+                    assert.ok(!initialized, 'ORGANIZATION_ALREADY_INITIALIZED');
+                    assert.ok(
+                      policy?.version === 1 && policy.company?.id === companyId,
+                      'INVALID_ORGANIZATION',
+                    );
+                    checkExpiry();
+                    await bootstrap({ tenant: destination, organization: policy, models: initial });
+                    initialized = true;
+                  });
+                },
+              });
+            }),
+        }),
+        (tx) => work(tx, cmd?.input),
       );
+      assert.ok(!reserved || initialized, 'ORGANIZATION_REQUIRED');
+      if (!cmd) return value;
+      const result = json(value === undefined ? {} : { value });
+      assert.ok(result.length <= 65535, 'TRANSACTION_RESULT_TOO_LARGE');
+      await insert(query, results, tenant, accountId, {
+        command_key: cmd.command_key,
+        fingerprint: cmd.fingerprint,
+        result_json: result,
+      });
+      if (reserved) checkExpiry();
+      return JSON.parse(result).value;
     }
+
     return Object.freeze({
-      ...operations((op) => execute(({ query }) => op(query)), false),
-      transaction(work) {
-        return execute(({ query }) => scoped(query, work));
-      },
-      async provision(
-        { requestId, tenant: destination, subjectKey, organization, changes, context = {} },
-        work,
-      ) {
-        assert.ok(key(requestId) && key(subjectKey), 'INVALID_REQUEST');
-        assert.ok(
-          typeof destination === 'string' &&
-            /^[a-z][a-z0-9_-]{0,39}$/.test(destination) &&
-            destination !== tenant,
-          'INVALID_TENANT',
-        );
-        assert.ok(
-          plain(context) &&
-            Object.values(context).every(
-              (v) => v === null || typeof v === 'string' || Number.isSafeInteger(v),
-            ),
-          'INVALID_REQUEST_CONTEXT',
-        );
-        const policy = structuredClone(organization);
-        assert.ok(policy?.version === 1 && key(policy.company?.id), 'INVALID_ORGANIZATION');
-        assert.ok(
-          Array.isArray(changes) && changes.length > 0 && changes.length <= 100,
-          'TRANSITIONS_REQUIRED',
-        );
-        const mutations = changes.map(transition);
-        assert.equal(
-          new Set(mutations.map((m) => m.spec.table + '/' + m.id)).size,
-          mutations.length,
-          'DUPLICATE_TRANSITION',
-        );
-        const command = hash([owner, requestId]);
-        const fingerprint = hash([
-          accountId,
-          destination,
-          subjectKey,
-          policy,
-          context,
-          mutations.map(({ spec, id, where, values }) => [spec.table, id, where, values]),
-        ]);
-        const result = { tenant: destination, companyId: policy.company.id, version: 1 };
-        return execute(async ({ query, bootstrap }) => {
-          const [prior] = await query(
-            'SELECT fingerprint FROM ' +
-              quote(log.table) +
-              ' WHERE organization_id=? AND command_key=?',
-            [tenant, command],
-          );
-          if (prior) {
-            assert.ok(prior.fingerprint === fingerprint, 'REQUEST_CONFLICT');
-            return result;
-          }
-          const existing = await query(
-            'SELECT 1 FROM ' +
-              quote(log.table) +
-              ' WHERE tenant_key=? OR company_key=? OR subject_key=?',
-            [destination, policy.company.id, hash(subjectKey)],
-          );
-          assert.equal(existing.length, 0, 'TENANT_CONFLICT');
-          await insert(query, log, tenant, accountId, {
-            command_key: command,
-            fingerprint,
-            tenant_key: destination,
-            company_key: policy.company.id,
-            subject_key: hash(subjectKey),
-          });
-          // Validate ownership before any potentially expensive DDL.
-          for (const { spec, id } of mutations) await read(query, spec, id);
-          await bootstrap({ tenant: destination, organization: policy, models: initial });
-          if (work !== undefined) await scoped(query, work, true);
-          for (const mutation of mutations) await apply(query, mutation, true);
-          return result;
-        });
+      model: (model) =>
+        repository(
+          model,
+          (op) => execute(({ query }) => op(query)),
+          () => {},
+        ),
+      transaction(options, work) {
+        if (typeof options === 'function') return execute((conn) => run(conn, undefined, options));
+        const cmd = request(owner, accountId, grant, options);
+        return execute((conn) => run(conn, cmd, work));
       },
     });
   }

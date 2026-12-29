@@ -460,33 +460,36 @@ export type TransactionWork<T> = (tx: {
   model(model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
 }) => Promise<T>;
 
-export type TenantTransition = {
-  model: import('./schema.mjs').Model;
-  id: string;
-  where: import('./schema.mjs').Values;
-  values: import('./schema.mjs').Values;
-};
-
-export interface RegistryRows {
-  create(model: import('./schema.mjs').Model, values: import('./schema.mjs').Values): Promise<string>;
-  read(model: import('./schema.mjs').Model, id: string): Promise<import('./schema.mjs').ModelRow>;
-  update(change: TenantTransition): Promise<void>;
+export interface RegistryRepository {
+  create(values: import('./schema.mjs').Values): Promise<string>;
+  get(id: string): Promise<import('./schema.mjs').ModelRow>;
+  update(
+    id: string,
+    where: import('./schema.mjs').Values,
+    values: import('./schema.mjs').Values,
+  ): Promise<void>;
 }
-export type TenantProvisionCommand = {
-  requestId: string;
-  tenant: string;
-  subjectKey: string;
-  organization: Organization;
-  changes: TenantTransition[];
-  context?: import('./schema.mjs').Values;
-};
-export type TenantReceipt = { tenant: string; companyId: string; version: 1 };
-export interface RegistryClient extends RegistryRows {
-  transaction<T>(work: (tx: RegistryRows) => Promise<T>): Promise<T>;
-  provision(command: TenantProvisionCommand, work?: (tx: RegistryRows) => Promise<void>): Promise<TenantReceipt>;
+export interface RegistryModels {
+  model(definition: import('./schema.mjs').Model): RegistryRepository;
+}
+export type TenantGrant = { tenant: string; companyId: string; subjectKey: string };
+export interface NewTenant {
+  readonly tenant: string;
+  readonly companyId: string;
+  initOrganization(organization: Organization): Promise<void>;
+}
+export interface RegistryTransaction extends RegistryModels {
+  /** Requires a trusted grant and a request ID. Initialize before returning. */
+  createTenant(): Promise<NewTenant>;
+}
+export type RegistryCommand<I extends object> = { requestId: string; input: I };
+export type RegistryWork<I extends object, T> = (tx: RegistryTransaction, input: I) => Promise<T>;
+export interface RegistryClient extends RegistryModels {
+  transaction<T>(work: (tx: RegistryModels) => Promise<T>): Promise<T>;
+  transaction<I extends object, T>(command: RegistryCommand<I>, work: RegistryWork<I,T>): Promise<T>;
 }
 export interface TenantRegistry {
-  bind(identity: { owner: string; accountId: string }): RegistryClient;
+  bind(identity: { owner: string; accountId: string; tenantGrant?: TenantGrant }): RegistryClient;
   close(): Promise<void>;
 }
 export function openTenantRegistry(

@@ -16,7 +16,9 @@ export async function scopedTransaction(bind, work) {
   let tail = Promise.resolve();
   function dispatch(operation) {
     if (!active) return Promise.reject(new Error('TRANSACTION_CLOSED'));
-    tail = tail.then(operation);
+    // The callback is guarded against re-entry. Internal steps can open and close
+    // their own private bootstrap handle without re-entering the caller's queue.
+    tail = tail.then(() => current.exit(operation));
     tail.catch(() => {});
     return tail;
   }

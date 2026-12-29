@@ -78,84 +78,123 @@ for (const engine of options)
       binding: 'a',
       deadline: '2099-01-01T00:00:00.000Z',
     };
-    const [a, b] = await initiator.transaction(async (tx) => [
-      await tx.create(application, row),
-      await tx.create(todo, row),
-    ]);
-    const moves = [
-      { model: application, id: a },
-      { model: todo, id: b },
-    ].map((item) => ({
-      ...item,
-      where: { status: 'pending', binding: 'a' },
-      values: { status: 'done' },
-    }));
+    const start = { requestId: 'start', input: { row } };
+    const create = async (tx, { row }) => [
+      await tx.model(application).create(row),
+      await tx.model(todo).create(row),
+    ];
+    const [a, b] = await initiator.transaction(start, create);
+    assert.deepEqual(await initiator.transaction(start, create), [a, b]);
     const organization = { ...config(), organizationManagers: ['buyer', 'manager'] };
+    const grant = { tenant, companyId: organization.company.id, subjectKey: 'subject1' };
+    const verified = (tenantGrant = grant, accountId = 'recipient') =>
+      registry.bind({ owner, accountId, tenantGrant });
+    const client = verified();
     const command = {
       requestId: 'request1',
-      tenant,
-      organization,
-      subjectKey: 'subject1',
-      changes: moves,
+      input: { organization, applicationId: a, taskId: b, binding: 'a' },
     };
-    await assert.rejects(initiator.read(application, a), /ROW_UNAVAILABLE/);
-    await assert.rejects(recipient.read(structuredClone(application), a), /MODEL_FORBIDDEN/);
+    const pending = { status: 'pending', binding: 'a' };
+    const done = { status: 'done' };
+
+    // The module owns the workflow, including writes before and after DDL.
+    const approve = async (tx, input) => {
+      const requests = tx.model(application);
+      const request = await requests.get(input.applicationId);
+      assert.equal(request.binding, input.binding);
+      const where = { status: 'pending', binding: input.binding };
+      await requests.update(input.applicationId, where, done);
+      const target = await tx.createTenant();
+      await target.initOrganization(input.organization);
+      await tx.model(todo).update(input.taskId, where, done);
+      return {
+        tenant: target.tenant,
+        companyId: target.companyId,
+        applicationId: input.applicationId,
+      };
+    };
+    await assert.rejects(initiator.model(application).get(a), /ROW_UNAVAILABLE/);
+    await assert.rejects(recipient.model(structuredClone(application)).get(a), /MODEL_FORBIDDEN/);
     await assert.rejects(
-      recipient.update({ ...moves[0], values: { principal: 'initiator' } }),
+      recipient.model(application).update(a, pending, { principal: 'initiator' }),
       /IMMUTABLE_PRINCIPAL/,
     );
-    await assert.rejects(recipient.update({ ...moves[0], where: {} }), /PRECONDITION_REQUIRED/);
+    await assert.rejects(
+      recipient.model(application).update(a, pending, { deadline: row.deadline }),
+      /IMMUTABLE_EXPIRY/,
+    );
+    await assert.rejects(recipient.model(application).update(a, {}, done), /PRECONDITION_REQUIRED/);
     let detached;
     await assert.rejects(
       recipient.transaction(async (tx) => {
-        detached = tx;
-        await tx.update(moves[0]);
-        assert.equal((await tx.read(application, a)).status, 'done');
+        detached = tx.model(application);
+        await detached.update(a, pending, done);
+        assert.equal((await detached.get(a)).status, 'done');
         throw new Error('BUSINESS_DENIED');
       }),
       /BUSINESS_DENIED/,
     );
-    await assert.rejects(detached.read(application, a), /TRANSACTION_CLOSED/);
-    assert.equal((await recipient.read(application, a)).status, 'pending');
+    await assert.rejects(detached.get(a), /TRANSACTION_CLOSED/);
     await assert.rejects(
-      recipient.transaction(async () => recipient.read(todo, b)),
+      recipient.transaction(async () => recipient.model(todo).get(b)),
       /USE_TRANSACTION_HANDLE/,
     );
+    await assert.rejects(recipient.transaction(command, approve), /TENANT_CREATION_FORBIDDEN/);
     await assert.rejects(
-      recipient.provision(command, async (tx) => {
-        await tx.update(moves[0]);
+      client.transaction((tx) => tx.createTenant()),
+      /REQUEST_REQUIRED/,
+    );
+    await assert.rejects(
+      client.transaction(command, async (tx) => {
+        detached = await tx.createTenant();
+      }),
+      /ORGANIZATION_REQUIRED/,
+    );
+    await assert.rejects(detached.initOrganization(organization), /TRANSACTION_CLOSED/);
+    await assert.rejects(
+      client.transaction(command, async (tx) => {
+        await tx.createTenant();
+        await tx.createTenant();
+      }),
+      /TENANT_ALREADY_RESERVED/,
+    );
+    await assert.rejects(
+      verified({ ...grant, companyId: 'wrong' }).transaction(command, approve),
+      /INVALID_ORGANIZATION/,
+    );
+    await assert.rejects(
+      client.transaction(
+        {
+          ...command,
+          input: {
+            ...command.input,
+            organization: { ...organization, organizationManagers: ['missing'] },
+          },
+        },
+        approve,
+      ),
+      /INVALID_MANAGER/,
+    );
+    await assert.rejects(
+      client.transaction(command, async (tx, input) => {
+        await approve(tx, input);
         throw new Error('BUSINESS_DENIED');
       }),
       /BUSINESS_DENIED/,
     );
+    const expired = await initiator
+      .model(todo)
+      .create({ ...row, deadline: '2020-01-01T00:00:00.000Z' });
+    const withTask = (id) => ({ ...command, input: { ...command.input, taskId: id } });
+    await assert.rejects(client.transaction(withTask(expired), approve), /TRANSACTION_EXPIRED/);
+    await recipient.model(todo).update(expired, pending, { status: 'rejected' });
+    await assert.rejects(client.transaction(withTask(expired), approve), /TRANSITION_REJECTED/);
     await assert.rejects(
-      recipient.update({ ...moves[0], values: { deadline: row.deadline } }),
-      /IMMUTABLE_EXPIRY/,
+      verified(grant, 'initiator').transaction(command, approve),
+      /ROW_UNAVAILABLE/,
     );
-    await assert.rejects(
-      recipient.provision({
-        ...command,
-        organization: { ...organization, organizationManagers: ['missing'] },
-      }),
-      /INVALID_MANAGER/,
-    );
-    const expired = await initiator.create(todo, { ...row, deadline: '2020-01-01T00:00:00.000Z' });
-    await assert.rejects(
-      recipient.provision({ ...command, changes: [moves[0], { ...moves[1], id: expired }] }),
-      /TRANSITION_REJECTED/,
-    );
-    await recipient.update({ ...moves[1], id: expired, values: { status: 'rejected' } });
-    assert.equal((await recipient.read(todo, expired)).status, 'rejected');
-    await assert.rejects(initiator.provision(command), /ROW_UNAVAILABLE/);
-    await assert.rejects(
-      recipient.provision({
-        ...command,
-        changes: [moves[0], { ...moves[1], where: { status: 'rejected' } }],
-      }),
-      /TRANSITION_REJECTED/,
-    );
-    assert.equal((await recipient.read(application, a)).status, 'pending');
-    assert.equal((await recipient.read(todo, b)).status, 'pending');
+    assert.equal((await recipient.model(application).get(a)).status, 'pending');
+    assert.equal((await recipient.model(todo).get(b)).status, 'pending');
     if (storage.directory) assert.equal(existsSync(join(folder, tenant + '.sqlite')), false);
     else {
       const client = new pg.Client({ connectionString: storage.postgresUrl });
@@ -170,39 +209,38 @@ for (const engine of options)
         await client.end();
       }
     }
-    const result = { tenant, companyId: 'builder', version: 1 };
+    const result = { tenant, companyId: 'builder', applicationId: a };
     let calls = 0;
-    const hook = async (tx) => {
+    const once = async (tx, input) => {
       calls++;
-      assert.equal((await tx.read(application, a)).status, 'pending');
-      await tx.create(todo, { ...row, binding: 'receipt' });
+      return approve(tx, input);
     };
     assert.deepEqual(
-      await Promise.all([recipient.provision(command, hook), recipient.provision(command, hook)]),
+      await Promise.all([client.transaction(command, once), client.transaction(command, once)]),
       [result, result],
     );
     assert.equal(calls, 1);
-    for (const { model, id } of moves)
-      assert.equal((await recipient.read(model, id)).status, 'done');
-    await assert.rejects(initiator.provision(command), /REQUEST_CONFLICT/);
+    assert.equal((await client.model(application).get(a)).status, 'done');
+    assert.equal((await client.model(todo).get(b)).status, 'done');
     await assert.rejects(
-      recipient.provision({ ...command, context: { rule: 'new' } }),
+      verified(grant, 'initiator').transaction(command, approve),
       /REQUEST_CONFLICT/,
     );
+    await assert.rejects(recipient.transaction(command, approve), /REQUEST_CONFLICT/);
+    await assert.rejects(client.transaction(withTask(expired), approve), /REQUEST_CONFLICT/);
+    const conflict = verified({ ...grant, tenant: prefix + '_other', companyId: 'other' });
     await assert.rejects(
-      recipient.provision({
-        ...command,
-        requestId: 'request2',
-        tenant: prefix + '_other',
-        organization: { ...organization, company: { id: 'other', name: 'Other' } },
-      }),
+      conflict.transaction({ requestId: 'next', input: {} }, (tx) => tx.createTenant()),
       /TENANT_CONFLICT/,
     );
     await registry.close();
     registry = await openTenantRegistry(settings);
-    const resumed = registry.bind({ owner, accountId: 'recipient' });
-    assert.deepEqual(await resumed.provision(command), result);
-    await assert.rejects(resumed.provision({ ...command, subjectKey: 'new' }), /REQUEST_CONFLICT/);
+    assert.deepEqual(await verified().transaction(command, once), result);
+    assert.equal(calls, 1);
+    await assert.rejects(
+      verified({ ...grant, subjectKey: 'other' }).transaction(command, once),
+      /REQUEST_CONFLICT/,
+    );
     db = await openDatabase({
       ...storage,
       tenant,
@@ -284,19 +322,28 @@ for (const engine of options)
       [created],
     );
     await db.close();
-    const other = {
-      ...command,
-      requestId: 'other',
-      subjectKey: 'unique',
-      organization: { ...organization, company: { id: 'different', name: 'Other' } },
-    };
     await registry.close();
-    registry = await openTenantRegistry({ ...settings, tenant: prefix + '_other', mode: 'apply' });
-    const another = registry.bind({ owner, accountId: 'recipient' });
-    const id = await another.create(application, row);
-    await assert.rejects(
-      another.provision({ ...other, changes: [{ ...moves[0], id }] }),
-      /TENANT_EXISTS/,
+    registry = await openTenantRegistry({
+      ...settings,
+      models: [],
+      tenant: prefix + '_other',
+      mode: 'apply',
+    });
+    const another = verified();
+    await assert.rejects(another.model(application).get(a), /MODEL_FORBIDDEN/);
+    assert.throws(
+      () => registry.bind({ owner: 'other', accountId: 'recipient', tenantGrant: grant }),
+      /INVALID_MODEL_OWNER/,
     );
-    assert.equal((await another.read(application, id)).status, 'pending');
+    // No application model or hard-coded change list is necessary.
+    const setup = async (tx, { organization }) => {
+      const target = await tx.createTenant();
+      await target.initOrganization(organization);
+      return target.tenant;
+    };
+    await assert.rejects(another.transaction(command, setup), /TENANT_EXISTS/);
+    const fresh = prefix + '_fresh';
+    const other = verified({ ...grant, tenant: fresh });
+    assert.equal(await other.transaction(command, setup), fresh);
+    assert.equal(await other.transaction(command, setup), fresh);
   });

@@ -256,39 +256,65 @@ return this.data.transaction(client, async (tx) => {
 
 业务决定顺序、条件和结果，负责检查业务数据的可见性与操作权限。事务只接收同一租户、同一模块已注册的模型，保留字段校验、岗位归属和报表映射。回调成功才提交，业务抛错、模型操作失败或条件更新未命中时全部回滚。事务内更新未命中抛出 `TRANSITION_REJECTED`，普通仓库仍返回 false。回调结束后仓库失效。只通过 tx 读写并逐步 await，在事务内重新进入外层 SDK 队列会报 `USE_TRANSACTION_HANDLE`。普通事务重试要由业务声明唯一键和处理重复请求。
 
-## 入驻前的个人账号与企业开通
+## 个人账号事务和受控租户操作
 
-无岗位账号不能借用企业岗位。服务端完成认证并校验开通权限后，用 `openTenantRegistry` 绑定本次办理账号。申请、邀请和待办由业务模块声明私有模型。入驻登记库使用独立租户名，和新企业在同一个 PostgreSQL 数据库或同一个 SQLite 目录中。全平台共用一份登记库，避免分散企业唯一性检查。
+没有企业岗位时，业务模块使用 `ModuleData.accountTransaction({ requestId, input }, work)`。业务决定查询、判断和写入的顺序。创建租户和初始化组织是可选操作。例如发起申请时可以只创建申请和待办，审批时可以在建租户之前或之后更新记录。初始化一个新租户也无需创建任何申请表。
+
+### 业务示例
+
+下面的 Application 和 Task 是业务模块自行声明的 private 模型，均有 handler、binding、status、expires_at 字段。组织配置由服务端从已核验的数据生成。identity 服务应按本次请求核验办理账号和可创建的目标主体。
 
 ```ts
-// Application 和 Task 是业务模块用 defineModel 声明的 private 模型。
-// 两者均含必填字段 handler、binding、status 和 expires_at，最后一项为 datetime。
+return this.data.accountTransaction(
+  { requestId, input: { applicationId, taskId, organization, rule: 'approval-v1' } },
+  async (tx, input) => {
+    const applications = tx.model(Application)
+    const application = await applications.get(input.applicationId)
+    if (application.status !== 'pending') throw new Error('NOT_PENDING')
+    const binding = application.binding
+
+    await applications.update(input.applicationId, { binding, status: 'pending' }, { status: 'approved' })
+    const target = await tx.createTenant()
+    await target.initOrganization(input.organization)
+    await tx.model(Task).update(input.taskId, { binding, status: 'open' }, { status: 'closed' })
+    return { tenant: target.tenant, companyId: target.companyId }
+  },
+)
+```
+
+- `tx.model(M)` 只接受本模块已注册的模型对象。create 返回记录 ID，办理人字段由服务端指定，系统记录发起账号。get 和 update 限定当前办理人，update 必须提供非空条件。办理人和有效期不可改。业务需校验关联键、原始状态及业务权限。
+- `tx.createTenant()` 预留授权指定的租户、企业 ID 和主体唯一键。每笔事务最多创建一个租户，已有租户禁止覆盖。只允许用返回的句柄执行一次 `initOrganization`，配置须为版本 1，企业 ID 须匹配授权。人员、任职和管理岗位列表 `organizationManagers` 由业务定义。漏掉初始化、初始化失败、条件不匹配、业务抛错都会回滚整笔事务。
+- 创建租户时，对本次读取或更新过的带有效期记录检查时限，包括预留之前访问的记录。提交前再次检查，过期报 `TRANSACTION_EXPIRED`。独立的模型事务仍可用于关闭过期记录。外部请求、通知、其他数据库和已有企业的管理命令不在此事务范围内。
+- 每次尝试都先验权。同一模块内相同 requestId、账号、授权目标和 input 重试时直接返回已提交结果，不再次执行回调。更换账号、授权或输入会报 `REQUEST_CONFLICT`。不同请求重复创建同一主体报 `TENANT_CONFLICT`。所有影响回调的参数、操作名或规则版本都应随 input 传递，避免依赖可变闭包。用稳定的时间戳及 ID。input 为普通 JSON 对象，返回值为 JSON 或 void。回执正文最多 65535 个 UTF-16 代码单元，只返回必要标识，避免持久化敏感内容。
+
+### 服务端接入
+
+```ts
 const registry = await openTenantRegistry({
-  postgresUrl, tenant: 'enrollment', mode: 'verify',
+  postgresUrl, tenant: 'registry', mode: 'verify',
   models: [Application, Task].map(model => ({
     owner, model, principal: 'handler', expiresAt: 'expires_at',
   })),
-  tenantModels, // 企业启动时使用的普通模型清单
+  tenantModels, // 新企业启动时需要的普通模型清单
 })
-const client = registry.bind({ owner, accountId: verifiedAccountId })
-const receipt = await client.provision({
-  requestId, subjectKey, tenant, organization,
-  context: { rule: 'approval-v1' },
-  changes: [
-    { model: Application, id: applicationId, where: { binding, status: 'pending' },
-      values: { status: 'approved' } },
-    { model: Task, id: taskId, where: { binding, status: 'open' },
-      values: { status: 'closed' } },
-  ],
-}, async tx => {
-  const application = await tx.read(Application, applicationId)
-  if (application.binding !== binding) throw new Error('UNRELATED_APPLICATION')
-})
+
+// 配置到 PlatformOptions.accountTransactions，默认关闭
+const accountTransactions = {
+  registry,
+  async authorize(owner: string, requestId: string) {
+    // 由宿主提供，按当前登录会话、模块和请求校验权限。无权时抛错。
+    const { accountId, tenantGrant } = await resolveAuthorizedAccount(owner, requestId)
+    return { accountId, tenantGrant }
+  },
+}
 ```
 
-- 服务端持有登记库，按请求绑定账号。只向获准的业务提供对应操作。禁止直接透传浏览器提交的开通参数。业务从已核验的申请生成主体唯一键、目标租户名、稳定的版本 1 组织配置和状态条件。将法人、管理员的有效人岗任职及管理岗位 ID 列表 `organizationManagers` 写入配置。账号与人员映射及多企业切换由身份服务负责。
-- `client.transaction(async tx => ...)` 可组合登记库的 create、read、update，例如同时发起申请与待办。创建时由服务端指定办理人，系统记录发起账号。仅办理人可按 ID 读取或条件更新记录。办理人和登记的有效期不可修改。普通更新可用于关闭过期记录。办理人与发起人不同时，分别设计其可访问的记录。
-- `provision` 先校验办理人，在同一事务中建立企业存储、初始化组织和模型、运行可选业务回调、执行必需的状态变更并写回执。状态更新校验办理人、条件和有效期。办理人相同的多份申请仍须在 where 中校验同一个业务关联键。已有租户禁止覆盖。
-- 同一模块内用相同 requestId、账号和命令重试返回相同的 tenant、companyId、version，回调不会再次执行。将影响回调的附加输入和规则版本列入 context。重试时保持时间戳、人员 ID 与数组顺序稳定。命令不一致报 `REQUEST_CONFLICT`，主体、公司或租户重复报 `TENANT_CONFLICT`。成功后用 `openDatabase`、`resume: true` 和同一模型清单接入企业。
-- 登记库初始化或追加模型版本时，停写并备份后显式使用 `mode: 'apply'`，关闭后以默认 verify 启动。回执表是平台私有模型，不参与报表。关机前等待 `registry.close()`。恢复时登记库与企业数据必须来自同一备份时间点，并核对回执和组织版本。SQLite 限单进程、同磁盘、DELETE 回滚日志，异常退出后先完成数据库恢复，再检查残留空文件。PostgreSQL 使用同一会话和事务，新租户忙时报 `TENANT_BUSY`。
-- 事务覆盖当前连接内的写入。普通模型事务不接受跨租户调用、组织管理命令或嵌套事务。外部查询在事务前完成，通知等副作用在提交后处理，必要时在同一业务事务写入待发送记录。不要在回调中发起外部请求或等待用户操作。
+服务端根据已有会话绑定账号。只授权读写私有记录时省略 tenantGrant。允许建租户时由服务端签发 `{ tenant, companyId, subjectKey }`，其中 subjectKey 是业务规范化的主体唯一键。不要从浏览器或业务回调接收账号、授权、表名、组织授权或 SQL。业务模块拿不到登记库句柄。账号与人员映射及多企业切换由身份服务负责。
+
+独立使用 SDK 时，宿主通过 `registry.bind({ owner, accountId, tenantGrant })` 获取本次请求的客户端。调用 `client.transaction({ requestId, input }, work)` 可使用上述能力。`client.transaction(work)` 仅用于不需要回执和租户创建的模型操作。两个入口的回调结束后，事务句柄和新租户句柄都失效。
+
+### 迁移和恢复
+
+使用全平台共用的独立登记库，与新租户处于同一个 PostgreSQL 数据库或同一个 SQLite 目录。新增的 transaction_receipt 和租户预留表 tenant_receipt 都是私有模型。首次初始化或升级登记库时先停写、备份，显式使用 apply，再关闭并以 verify 启动。已有企业库无须为登记库升级。宿主停机时等待 `registry.close()`。开通后用 `openDatabase`、`resume: true` 和同一模型清单接入企业。
+
+备份和恢复时保持登记库和企业数据的时间点一致，并核对租户预留记录和组织版本。SQLite 限单进程、同磁盘、DELETE 回滚日志，异常退出后先完成数据库恢复，再检查残留空文件。PostgreSQL 使用同一会话和事务，新租户忙时报 `TENANT_BUSY`。
