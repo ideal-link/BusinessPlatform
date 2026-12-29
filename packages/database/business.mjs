@@ -24,7 +24,7 @@ export async function openEngine(storage, definitions = models) {
   const db = new ObjectQL();
   const driver =
     typeof storage === 'object' && storage?.postgresUrl !== undefined
-      ? postgresDriver(storage)
+      ? storage.bootstrapDriver ?? postgresDriver(storage)
       : new SqliteWasmDriver({ filename: storage, persist: 'on-write' });
   db.registerDriver(driver, true);
   for (const model of definitions) db.registerObject(model);

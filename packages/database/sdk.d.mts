@@ -210,6 +210,7 @@ export type Query = Pagination &
     >
   > & { ownerPath?: string[]; operatorPath?: string[] };
 export interface Client {
+  transaction<T>(owner: string, work: TransactionWork<T>): Promise<T>;
   model(owner: string, model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
   directory(): {
     company: Ref;
@@ -454,3 +455,44 @@ export function openDatabase(
     resume?: boolean;
   },
 ): Promise<Database>;
+
+export type TransactionWork<T> = (tx: {
+  model(model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
+}) => Promise<T>;
+
+export type TenantTransition = {
+  model: import('./schema.mjs').Model;
+  id: string;
+  where: import('./schema.mjs').Values;
+  values: import('./schema.mjs').Values;
+};
+
+export interface RegistryRows {
+  create(model: import('./schema.mjs').Model, values: import('./schema.mjs').Values): Promise<string>;
+  read(model: import('./schema.mjs').Model, id: string): Promise<import('./schema.mjs').ModelRow>;
+  update(change: TenantTransition): Promise<void>;
+}
+export type TenantProvisionCommand = {
+  requestId: string;
+  tenant: string;
+  subjectKey: string;
+  organization: Organization;
+  changes: TenantTransition[];
+  context?: import('./schema.mjs').Values;
+};
+export type TenantReceipt = { tenant: string; companyId: string; version: 1 };
+export interface RegistryClient extends RegistryRows {
+  transaction<T>(work: (tx: RegistryRows) => Promise<T>): Promise<T>;
+  provision(command: TenantProvisionCommand, work?: (tx: RegistryRows) => Promise<void>): Promise<TenantReceipt>;
+}
+export interface TenantRegistry {
+  bind(identity: { owner: string; accountId: string }): RegistryClient;
+  close(): Promise<void>;
+}
+export function openTenantRegistry(
+  options: import('./schema.mjs').SchemaTarget & {
+    models: Array<import('./schema.mjs').Registration & { principal: string; expiresAt?: string }>;
+    tenantModels?: import('./schema.mjs').Registration[];
+    mode?: 'verify' | 'apply';
+  },
+): Promise<TenantRegistry>;

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { registry, systemFields, validateValue } from './model.mjs';
 import { capture } from './mapping.mjs';
+import { scopedTransaction } from './transaction.mjs';
 import { reconcile } from './migrations.mjs';
 
-function validate(spec, values, mode) {
+export function validate(spec, values, mode) {
   assert.ok(plain(values), 'INVALID_MODEL_VALUES');
   const keys = Object.keys(values);
   if (mode === 'create')
@@ -24,12 +25,20 @@ function validate(spec, values, mode) {
   return values;
 }
 
+export function repository(call) {
+  return Object.freeze({
+    create: (values) => call('create', { values }),
+    list: (where, page) => call('list', { where, page }),
+    update: (id, where, values) => call('update', { id, where, values }),
+  });
+}
+
 // A capability binds a registered object identity and its on-disk module.
 // No table names, SQL expressions or DDL flow through the request API.
 export async function openModels(knex, schemas, tenant, session, clock, activePosts) {
   const catalog = registry(schemas.models);
   await knex.transaction((tx) => reconcile(tx, catalog, tenant, schemas.mode));
-  return async (actor, owner, model, op, input) => {
+  async function run(connection, actor, owner, model, op, input) {
     const spec = catalog.get(model);
     assert.ok(spec && owner === spec.owner, 'MODEL_FORBIDDEN');
     const { identity } = session(actor);
@@ -48,7 +57,7 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
         created_at: now,
         updated_at: now,
       };
-      await knex(table).insert(record);
+      await connection(table).insert(record);
       return record;
     }
     const where = { ...validate(spec, input.where, 'where'), ...row };
@@ -62,7 +71,7 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
           offset >= 0,
         'INVALID_PAGE',
       );
-      return knex(table)
+      return connection(table)
         .select([...systemFields, ...Object.keys(spec.fields)])
         .where(where)
         .orderBy('created_at', 'desc')
@@ -86,9 +95,31 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
       );
       changes[a.at] = now;
     }
-    const count = await knex(table)
+    const count = await connection(table)
       .where({ ...where, id: input.id })
       .update({ ...changes, ...captured, updated_at: now });
     return count === 1;
+  }
+  return {
+    operation: (...args) => run(knex, ...args),
+    transaction(actor, owner, work) {
+      session(actor);
+      return knex.transaction((tx) =>
+        scopedTransaction(
+          (dispatch) => ({
+            model: (model) =>
+              repository((op, input) => {
+                const values = structuredClone(input);
+                return dispatch(async () => {
+                  const result = await run(tx, actor, owner, model, op, values);
+                  if (op === 'update') assert.ok(result, 'TRANSITION_REJECTED');
+                  return result;
+                });
+              }),
+          }),
+          work,
+        ),
+      );
+    },
   };
 }
