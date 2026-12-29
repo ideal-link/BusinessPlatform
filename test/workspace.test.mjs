@@ -101,15 +101,59 @@ test('业务模块可以在当前岗位下自定义事务，模块归属与登�
     requestId: 'transaction',
     traceId: 'test',
   })
-  function feature(name) {
+  function feature(name, accounts = null) {
     const url = pathToFileURL(
       resolve('apps/api/build/src/modules/enterprise', name, name + '.module.js'),
     )
     const module = FeatureDataModule.forFeature(url.href)
-    return module.providers.find((item) => item.provide === ModuleData).useFactory(adapter)
+    return module.providers
+      .find((item) => item.provide === ModuleData)
+      .useFactory(adapter, accounts)
   }
   const data = feature('messages')
   const list = (tx) => tx.model(Message).list({})
+  const command = { requestId: 'example', input: { value: 1 } }
+  await assert.rejects(data.accountTransaction(command, list), /ACCOUNT_TRANSACTIONS_DISABLED/)
+  const { openTenantRegistry } = await import('../packages/database/sdk.mjs')
+  const { defineModel, field } = await import('../packages/database/schema.mjs')
+  const pending = defineModel({
+    name: 'pending',
+    classification: { kind: 'private', reason: 'Account-only pending data' },
+    versions: [{ version: 1, add: { handler: field.text(), value: field.integer() } }],
+  })
+  const registry = await openTenantRegistry({
+    directory: dir,
+    tenant: 'registry',
+    mode: 'apply',
+    models: [{ owner: 'enterprise.messages', model: pending, principal: 'handler' }],
+  })
+  t.after(() => registry.close())
+  let allowed = true
+  const accounts = {
+    registry,
+    async authorize(owner, requestId) {
+      assert.equal(owner, 'enterprise.messages')
+      assert.equal(requestId, 'example')
+      assert.ok(allowed, 'NOT_AUTHORIZED')
+      return { accountId: 'current' }
+    },
+  }
+  const featureData = feature('messages', accounts)
+  const add = async (tx, input) =>
+    tx.model(pending).create({ handler: 'current', value: input.value })
+  await assert.rejects(
+    featureData.accountTransaction(
+      { ...command, tenantGrant: { tenant: 'injected' } },
+      async (tx) => tx.createTenant(),
+    ),
+    /TENANT_CREATION_FORBIDDEN/,
+  )
+  const id = await featureData.accountTransaction(command, add)
+  assert.equal(await featureData.accountTransaction(command, add), id)
+  const records = registry.bind({ owner: 'enterprise.messages', accountId: 'current' })
+  assert.equal((await records.model(pending).get(id)).created_by, 'current')
+  allowed = false
+  await assert.rejects(featureData.accountTransaction(command, add), /NOT_AUTHORIZED/)
   assert.throws(() => data.transaction({ ...client }, list), /UNKNOWN_MODEL_CLIENT/)
   await assert.rejects(feature('other').transaction(client, list), /MODEL_FORBIDDEN/)
   const message = {
