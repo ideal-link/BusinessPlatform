@@ -7,6 +7,11 @@ const priority = {
 }
 export default defineModel({
   name: 'message',
+  classification: {
+    kind: 'mixed',
+    reportingFields: ['priority', 'read_at', 'recipient'],
+    privateFields: ['request_id', 'sender_name', 'recipient_name', 'title', 'body'],
+  },
   versions: [
     {
       version: 1,

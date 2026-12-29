@@ -41,7 +41,15 @@ export type Revision = {
   backfill?: Record<string, Scalar>;
   indexes?: readonly { fields: readonly string[]; unique?: boolean }[];
 };
-export type Model = { name: string; versions: readonly Revision[] };
+export type ModelClassification =
+  | { kind: 'business' }
+  | { kind: 'private'; reason: string }
+  | { kind: 'mixed'; reportingFields: readonly string[]; privateFields: readonly string[] };
+export type Model = {
+  name: string;
+  classification: ModelClassification;
+  versions: readonly Revision[];
+};
 export type Registration = { owner: string; model: Model };
 export type SchemaOptions = { models: Registration[]; mode: 'verify' | 'apply' };
 export type ModelRow = Values & {

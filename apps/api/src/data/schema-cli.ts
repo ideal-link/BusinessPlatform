@@ -44,6 +44,8 @@ try {
   console.log(JSON.stringify(await run(), null, 2))
 } catch (error) {
   const msg = error instanceof Error ? error.message.split('\n')[0] : ''
-  console.error(/^[A-Z_]+$/.test(msg) ? msg : 'SCHEMA_COMMAND_FAILED')
+  console.error(
+    /^(?:[A-Z_]+|UNMAPPED_BUSINESS_FIELDS [a-z0-9_,]+)$/.test(msg) ? msg : 'SCHEMA_COMMAND_FAILED',
+  )
   process.exitCode = 1
 }
