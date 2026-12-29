@@ -560,7 +560,7 @@ function roleForm(r) {
 const display = (u) => esc(u.name) + '　' + esc(u.phone)
 async function accountForm(r) {
   const request = seq
-  const { users, roles } = await api('choices')
+  let { users, roles, more } = await api('choices')
   if (request !== seq) return
   const active = roles.some((x) => x.id === r?.role)
   const current = r && !active ? (r.role ? esc(r.roleName) + '（已禁用）' : '未分配') : '请选择'
@@ -571,11 +571,13 @@ async function accountForm(r) {
       '</select>'
   modal(
     r ? '编辑账号' : '添加账号',
+    (r ? '' : '<div class="row"><input id="lookup" maxlength="100" placeholder="姓名或手机号" aria-label="查找用户"><button type="button" id="lookupButton">查询</button></div>') +
     '<label class="row">' +
       required +
       '用户：' +
       user +
       '</label>' +
+      (r ? '' : '<div class="candidatePages"><button type="button" id="prevUser">上一页</button><span id="candidatePage"></span><button type="button" id="nextUser">下一页</button></div>') +
       '<label class="row">' +
       required +
       '角色：<select id="role" required><option value="">' +
@@ -610,9 +612,50 @@ async function accountForm(r) {
       await save()
     },
   )
-  if (!r && !users.length) {
-    $('dialog .error').textContent = '暂无可添加用户'
-    $('dialog button.primary').disabled = true
+  if (!r) {
+    let currentPage = 1, term = ''
+    const select = $('#user'), input = $('#lookup'), search = $('#lookupButton')
+    const prev = $('#prevUser'), next = $('#nextUser')
+    const update = () => {
+      prev.disabled = currentPage === 1
+      next.disabled = !more
+      $('#candidatePage').textContent = '第 ' + currentPage + ' 页'
+      $('dialog .error').textContent = users.length ? '' : '暂无可添加用户'
+      $('dialog button.primary').disabled = !users.length
+    }
+    update()
+    async function load(n, query = term) {
+      if (search.disabled || loading) return
+      search.disabled = prev.disabled = next.disabled = select.disabled = true
+      $('dialog button.primary').disabled = true
+      try {
+        const result = await api('choices', { page: n, q: query })
+        if (!select.isConnected || !box.open) return
+        users = result.users
+        more = result.more
+        currentPage = n
+        term = query
+        select.replaceChildren(new Option('请选择已注册用户', ''),
+          ...users.map(u => new Option(u.name + '　' + u.phone, u.id)))
+        update()
+      } catch (err) {
+        if (!select.isConnected || !box.open) return
+        update()
+        if (err.status === 401 || err.status === 403) return readError(err)
+        $('dialog .error').textContent = err.message
+      } finally {
+        search.disabled = select.disabled = false
+      }
+    }
+    search.onclick = () => load(1, input.value.trim())
+    input.onkeydown = e => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        search.click()
+      }
+    }
+    prev.onclick = () => load(currentPage - 1)
+    next.onclick = () => load(currentPage + 1)
   }
   $('#role').onchange = () =>
     ($('#warn').textContent = roles.find((x) => x.id === $('#role').value)?.empty
@@ -649,10 +692,22 @@ document.onclick = async (e) => {
       )
     if (k === 'logout') return logout()
     if (k === 'members') {
-      const request = seq
-      const list = await api('members', { id: r.id })
-      if (request !== seq) return
-      return modal('关联账号', '<p>' + (list.map(display).join('\n') || '暂无关联账号') + '</p>')
+      modal('关联账号', '<p id="memberList">正在查询…</p><button type="button" id="moreMembers">加载更多</button>')
+      const list = $('#memberList'), more = $('#moreMembers')
+      let n = 1
+      more.onclick = async () => {
+        more.disabled = true
+        try {
+          const result = await api('members', { id: r.id, paged: true, page: n })
+          if (!list.isConnected || !box.open) return
+          list.innerHTML = (n === 1 ? '' : list.innerHTML + '\n') + (result.rows.map(display).join('\n') || '暂无关联账号')
+          more.hidden = !result.more
+          n++
+        } catch (err) {
+          if (list.isConnected && box.open) readError(err)
+        } finally { more.disabled = false }
+      }
+      return more.click()
     }
     if (k === 'detail')
       return modal(

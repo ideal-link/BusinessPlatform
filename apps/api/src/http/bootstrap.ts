@@ -7,6 +7,7 @@ import { DataAdapter } from '../data/ports.ts'
 import { RequestQueue } from '../data/data.module.ts'
 import { createRequestIds } from '../access/access.module.ts'
 import { requestIds } from './request.ts'
+import type { EventOptions } from '../events/events.module.ts'
 import type { PlatformOptions } from '../data/ports.ts'
 import { NestFactory } from '@nestjs/core'
 import { FastifyAdapter } from '@nestjs/platform-fastify'
@@ -34,7 +35,11 @@ export async function startServer(
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
     )
   })
-  const app = await NestFactory.create(HttpModule.register(folder, options), adapter, {
+  let accounts: Accounts | undefined
+  const config: EventOptions = auth
+    ? { ...options, legacyAccountId: async (login: string) => accounts?.legacyPrincipal(login) }
+    : options
+  const app = await NestFactory.create(HttpModule.register(folder, config), adapter, {
     logger: ['error', 'warn'],
     abortOnError: false,
   })
@@ -43,7 +48,7 @@ export async function startServer(
       if (!options.postgres) throw new Error('POSTGRES_URL_REQUIRED')
       const db = app.get(DataAdapter)
       const queue = app.get(RequestQueue)
-      const accounts = new Accounts(options.postgres.postgresUrl, db.tenantId)
+      accounts = new Accounts(options.postgres.postgresUrl, db.tenantId)
       await installAccounts(
         adapter.getInstance(),
         accounts,

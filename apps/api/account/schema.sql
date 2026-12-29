@@ -49,3 +49,12 @@ UPDATE bp_auth.accounts a SET phone=a.login WHERE a.phone IS NULL AND EXISTS (
  SELECT 1 FROM bp_auth.registration_profiles r WHERE r.tenant=a.tenant AND r.login=a.login
 );
 COMMIT;
+
+-- Identity v3 is required even when site IAM is disabled.
+BEGIN;
+ALTER TABLE bp_auth.accounts ADD COLUMN IF NOT EXISTS user_id uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS identity_id ON bp_auth.accounts(tenant,user_id);
+ALTER TABLE bp_auth.registration_profiles ADD COLUMN IF NOT EXISTS name_tokens text[];
+CREATE INDEX IF NOT EXISTS registered_name ON bp_auth.registration_profiles USING gin(name_tokens);
+CREATE INDEX IF NOT EXISTS pending_name_index ON bp_auth.registration_profiles(tenant,login) WHERE name_tokens IS NULL;
+COMMIT;

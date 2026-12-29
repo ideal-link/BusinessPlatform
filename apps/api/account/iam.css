@@ -418,3 +418,10 @@ input[type='checkbox'] {
     padding-left: 16px;
   }
 }
+.candidatePages {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 15px;
+}

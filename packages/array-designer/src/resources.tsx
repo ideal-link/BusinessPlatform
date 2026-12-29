@@ -228,7 +228,11 @@ export function ResourcePanel({
           <Boxes size={34} />
           <h2>暂无授权数组</h2>
 
-          {empty}
+          {scope === 'enterprise' && account?.applications && !allowed('product-admin') ? (
+            <p>请联系上级管理员发布并授权数组。</p>
+          ) : (
+            empty
+          )}
         </div>
       ) : (
         <div className="ra-layout" inert={pending}>

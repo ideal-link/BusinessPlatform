@@ -5,7 +5,7 @@ const labels = {
   'platform-admin': '共效社管理员',
   'product-admin': '公务侯管理员',
 }
-let directory, editing, resetting
+let directory, editing, resetting, independentSites
 const text = (id, value) => {
   el(id).textContent = value
 }
@@ -107,8 +107,8 @@ async function openAccount() {
   retry.hidden = true
   text('notice', '')
   if (!me) {
-    initLogin()
     show('guest')
+    initLogin()
     if (!scanKey()) await loadSignup()
     return
   }
@@ -128,7 +128,8 @@ async function openAccount() {
     initApproval()
     return
   }
-  if (me.origins) {
+  independentSites = Array.isArray(me.applications)
+  if (me.origins && !independentSites) {
     const query = new URLSearchParams(location.search)
     const target = query.get('target'),
       challenge = query.get('challenge')
@@ -141,15 +142,21 @@ async function openAccount() {
     }
   }
   show('home')
-  const has = (role) => me.roles.includes(role)
+  const has = (role) =>
+    independentSites && role.endsWith('-admin')
+      ? me.applications.includes(role.slice(0, -6))
+      : me.roles.includes(role)
+  const siteLabels = { platform: '共效社管理平台', product: '公务侯管理平台' }
   if (has('platform-admin')) portal(me.origins?.platform || '/platform/', '共效社管理平台')
   if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
   if (has('admin') || me.posts.length) portal('/', '企业工作台')
   text(
     'roles',
-    [...me.roles.map((k) => labels[k]), ...me.posts.map((p) => p.name + ' · ' + p.post)].join(
-      '　',
-    ) || '暂无可用应用，请联系管理员授权或确认企业任职。',
+    [
+      ...(me.applications || []).map((k) => siteLabels[k]),
+      ...me.roles.map((k) => labels[k]),
+      ...me.posts.map((p) => p.name + ' · ' + p.post),
+    ].join('　') || '暂无可用应用，请联系管理员授权或确认企业任职。',
   )
   if (me.owner) {
     show('admin')
@@ -172,7 +179,7 @@ async function loadUsers() {
     const person = directory.people.find((p) => p.id === user.employee)
     sub.textContent =
       [
-        ...user.roles.map((k) => labels[k]),
+        ...user.roles.filter((k) => !independentSites || k === 'admin').map((k) => labels[k]),
         ...(user.employee ? [person?.name || '人员已移除'] : []),
       ].join(' · ') || '暂未分配'
     info.append(sub)
@@ -206,7 +213,11 @@ function edit(user) {
   el('user').querySelector('fieldset').hidden = !!user?.owner
   f.login.value = user?.login || ''
   f.login.readOnly = !!user
-  for (const checkbox of f.roles) checkbox.checked = !!user?.roles.includes(checkbox.value)
+  for (const checkbox of f.roles) {
+    checkbox.disabled = independentSites && checkbox.value !== 'admin'
+    checkbox.parentElement.hidden = checkbox.disabled
+    checkbox.checked = !checkbox.disabled && !!user?.roles.includes(checkbox.value)
+  }
   f.employee.replaceChildren(new Option('不绑定企业人员', ''))
   for (const person of directory.people) {
     const option = new Option(person.name + ' · ' + person.id, person.id)

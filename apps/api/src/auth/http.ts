@@ -63,7 +63,7 @@ function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply, 
   } else if (!user.roles.includes(role)) {
     return reply.code(403).send({ error: 'SCOPE_FORBIDDEN' })
   }
-  bindAccount(requestIds(req), user.login)
+  bindAccount(requestIds(req), user.user_id)
   req.body = { ...rest, actor }
 }
 
@@ -229,7 +229,8 @@ export async function installAccounts(
     const page = req.method === 'GET' && !route.startsWith('/auth/') && !route.startsWith('/api')
     const denied = () => res.code(403).send({ error: '当前账号无权访问' })
     if (!user) {
-      if (page && satellite) return sites.start(satellite, res)
+      if (page && satellite)
+        return iam ? res.redirect('/iam/' + satellite) : sites.start(satellite, res)
       if (page) return res.redirect('/account')
       return res.code(401).send({ error: '请登录' })
     }
@@ -325,7 +326,7 @@ export async function installAccounts(
       },
     })
   }
-  if (sites.origins) {
+  if (sites.origins && !iam) {
     endpoint('GET', '/auth/authorize', async (req, res) => {
       if (sites.identify(req)?.app !== 'enterprise') return res.code(403).send()
       const session = token(req)
@@ -383,7 +384,8 @@ export async function installAccounts(
     return {
       login: user.login,
       owner: user.owner,
-      roles: user.roles,
+      roles: iam ? user.roles.filter((role) => role === 'admin') : user.roles,
+      applications: iam ? await iam.applications(user.user_id) : undefined,
       posts,
       origins: sites.identify(req)?.app ? sites.origins : undefined,
     }
@@ -407,6 +409,8 @@ export async function installAccounts(
       (v.employee.includes('/') || !(await org()).people.some((p) => p.id === v.employee))
     )
       throw new AccountError(400, '请选择现有企业人员')
-    return store.manage(by, v.action, v.login, v.revision, v.roles, v.employee, v.enabled)
+    if (iam && v.roles.some((role) => role !== 'admin'))
+      throw new AccountError(400, '请在对应后台分配角色')
+    return store.manage(by, v.action, v.login, v.revision, v.roles, v.employee, v.enabled, !!iam)
   })
 }

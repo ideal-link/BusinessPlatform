@@ -147,6 +147,10 @@ test('登录入口可直接打开，切换和刷新保留单点登录参数及�
     ['#backToLogin', 'password', '#pass'],
     ['#byCode', 'code', '#smsCode'],
   ]) {
+    if (link === '#backToLogin') {
+      assert.equal(await page.innerText('#notice'), '')
+      assert.match(await page.innerText('#loginMessage'), /请先登录/)
+    }
     await page.locator(link).evaluate((a) => a.replaceWith(a.cloneNode(true)))
     await page.tap(link)
     await page.waitForSelector(field)

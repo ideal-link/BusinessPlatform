@@ -1,3 +1,4 @@
+import { nameTokens } from './name-index.ts'
 import { createDecipheriv, createCipheriv, createHmac, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { AccountError, type Accounts } from '../accounts.ts'
@@ -74,7 +75,15 @@ export function registration(store: Accounts, tenant: string, external?: string)
       cipher.setAAD(Buffer.from(JSON.stringify([tenant, phone, 'profile', 'v1'])))
       const data = cipher.update(JSON.stringify({ name, kind, number }))
       const profile = Buffer.concat([iv, data, cipher.final(), cipher.getAuthTag()])
-      await store.register(phone, password, binding(phone), grant, profile, agreementVersion)
+      await store.register(
+        phone,
+        password,
+        binding(phone),
+        grant,
+        profile,
+        agreementVersion,
+        nameTokens(tenant, name),
+      )
       return { ok: true }
     },
   }

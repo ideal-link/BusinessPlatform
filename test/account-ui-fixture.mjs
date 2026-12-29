@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { Accounts } from '../apps/api/build/src/auth/accounts.js'
+import { installAccounts } from '../apps/api/build/src/auth/http.js'
+import { SiteAccess } from '../apps/api/build/src/auth/iam.js'
+
+// Invoked by site-postgres.mjs after creating a disposable database.
+const url = process.env.BP_ACCOUNT_TEST_URL
+assert.ok(url && process.env.CHROME_PATH, 'ACCOUNT_UI_FIXTURE_REQUIRED')
+const tenant = 'check' + randomBytes(10).toString('hex')
+const password = randomBytes(18).toString('hex')
+const phone = '13900001001'
+process.env.NODE_ENV = 'test'
+process.env.BP_SITE_IAM = '1'
+process.env.BP_REGISTER_MODE = 'fixed'
+process.env.BP_DOCUMENT_KEY = randomBytes(32).toString('base64')
+const app = createRequire(new URL('../apps/api/package.json', import.meta.url))('fastify')()
+const store = new Accounts(url, tenant)
+try {
+  const first = randomBytes(18).toString('hex')
+  await store.bootstrap('fixture', first)
+  await store.changePassword((await store.list())[0], first, password)
+  await store.transaction((db, t) =>
+    db.query(
+      "UPDATE bp_auth.accounts SET phone=$2, display_name='测试负责人' WHERE tenant=$1 AND owner",
+      [t, phone],
+    ),
+  )
+  // A registered candidate must remain discoverable beyond the first page.
+  await store.transaction((db, t) =>
+    db.query(
+      `
+    INSERT INTO bp_auth.accounts(tenant,login,verifier,phone,display_name,must_change)
+    SELECT $1,'fixture'||n,'unusable',(13600000000+n)::text,'目录测试'||n,false FROM generate_series(1,12) n`,
+      [t],
+    ),
+  )
+  const iam = new SiteAccess(store)
+  for (const site of ['platform', 'product']) assert.equal(await iam.init(site, phone), '已完成')
+  await installAccounts(app, store, async () => ({ people: [] }))
+  const origin = await app.listen({ host: '127.0.0.1', port: 0 })
+  const child = spawn(
+    process.execPath,
+    [
+      '--test',
+      '--test-reporter=spec',
+      '--test-concurrency=1',
+      'test/registration-ui.mjs',
+      'test/registration-sites.mjs',
+      'test/site-browser.mjs',
+      'test/account-recovery.mjs',
+    ],
+    {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      env: {
+        ...process.env,
+        BP_REGISTER_TEST_PORT: new URL(origin).port,
+        BP_TEST_ADMIN: phone,
+        BP_TEST_PASSWORD: password,
+      },
+    },
+  )
+  let output = ''
+  child.stdout.on('data', (chunk) => {
+    process.stdout.write(chunk)
+    output += chunk
+  })
+  const [status] = await once(child, 'close')
+  assert.equal(status, 0, 'ACCOUNT_UI_FAILED')
+  assert.match(output, /skipped 0\b/, 'ACCOUNT_UI_SKIPPED')
+  assert.match(output, /pass (?:[7-9]|\d{2,})\b/, 'ACCOUNT_UI_MISSING')
+} finally {
+  await app.close()
+}

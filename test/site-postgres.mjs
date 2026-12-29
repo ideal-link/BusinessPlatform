@@ -14,8 +14,8 @@ try {
   const { rows } = await db.query(
     'SELECT rolcreatedb OR rolsuper AS allowed FROM pg_roles WHERE rolname=current_user',
   )
-  if (!rows[0].allowed) console.log('SKIP isolated IAM tests: test role lacks CREATEDB')
-  else {
+  assert.ok(rows[0].allowed, 'ISOLATED_DATABASE_CREATION_REQUIRED')
+  {
     await db.query('CREATE DATABASE ' + name)
     try {
       url.pathname = '/' + name
@@ -28,11 +28,34 @@ try {
       } finally {
         await isolated.end()
       }
-      const run = spawnSync(process.execPath, ['--test', '--test-concurrency=1', 'test/site-iam.mjs', 'test/registration.test.mjs'], {
-        stdio: 'inherit',
-        env: { ...process.env, BP_ACCOUNT_TEST_URL: url.href, BP_SITE_IAM: '1' },
-      })
-      assert.equal(run.status, 0, 'SITE_IAM_TEST_FAILED')
+      function run(args, iam) {
+        const result = spawnSync(process.execPath, args, {
+          stdio: 'inherit',
+          env: {
+            ...process.env,
+            BP_ACCOUNT_TEST_URL: url.href,
+            BP_ISOLATED_IAM_DATABASE: name,
+            BP_SITE_IAM: iam,
+          },
+        })
+        if (result.error) throw result.error
+        assert.equal(result.status, 0, 'SITE_IAM_TEST_FAILED')
+      }
+      if (process.argv.includes('--ui')) run(['test/account-ui-fixture.mjs'], '1')
+      else {
+        run(['--test', 'test/iam-upgrade.mjs'], '1')
+        run(['--test', 'apps/api/build/test/accounts.test.js'], '0')
+        run(
+          [
+            '--test',
+            '--test-concurrency=1',
+            'test/site-iam.mjs',
+            'test/registration.test.mjs',
+            'test/iam-principal.mjs',
+          ],
+          '1',
+        )
+      }
     } finally {
       await db.query('DROP DATABASE ' + name)
     }

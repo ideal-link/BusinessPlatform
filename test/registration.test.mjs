@@ -102,7 +102,7 @@ test('注册凭证、租户、事务、资料加密和新账号权限', { skip: 
   )
   await call('me', undefined, 401)
   await call('login', { login: phone, password })
-  assert.deepEqual(await call('me'), { login: phone, owner: false, roles: [], posts: [] })
+  assert.deepEqual(await call('me'), { login: phone, owner: false, roles: [], posts: [], ...(process.env.BP_SITE_IAM==='1'?{applications:[]}: {}) })
   await call('users', undefined, 403)
   await call('logout', {})
   await call('me', undefined, 401)
@@ -148,7 +148,7 @@ test('注册凭证、租户、事务、资料加密和新账号权限', { skip: 
   await call('personal', qr.approve, 410)
   assert.deepEqual(await call('personal', qr.poll), { ok: true })
   await call('personal', qr.poll, 410)
-  assert.deepEqual(await call('me'), { login: phone, owner: false, roles: [], posts: [] })
+  assert.deepEqual(await call('me'), { login: phone, owner: false, roles: [], posts: [], ...(process.env.BP_SITE_IAM==='1'?{applications:[]}: {}) })
 
   await call('personal', { ...send, purpose: 'recover' })
   await call('personal', { ...recover, next: '123456' }, 400)

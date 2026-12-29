@@ -39,6 +39,15 @@ test('个人注册、双站独立开通、退出和撤权', { skip: !(port && ad
   await page.click('#extra .row button:last-child')
   await page.waitForSelector('#home')
   assert.equal(await page.innerText('#who'), phone)
+  const entries = async (expected) => {
+    await page.reload()
+    await page.waitForSelector('#home')
+    assert.deepEqual(
+      await page.locator('#portals a').evaluateAll((links) => links.map((a) => a.pathname)),
+      expected,
+    )
+  }
+  await entries([])
   const sites = []
   for (const site of ['platform', 'product']) {
     const user = await userCtx.newPage()
@@ -63,6 +72,19 @@ test('个人注册、双站独立开通、退出和撤权', { skip: !(port && ad
     await manager.getByText(role, { exact: true }).waitFor()
     await click(manager, '账号管理')
     await click(manager, '添加账号')
+    const search = async (term) => {
+      await manager.fill('#lookup', term)
+      await manager.click('#lookupButton')
+      await manager.waitForSelector('#lookupButton:enabled')
+    }
+    await manager.waitForSelector('#user')
+    if (await manager.isEnabled('#nextUser')) {
+      await manager.click('#nextUser')
+      await manager.getByText('第 2 页', { exact: true }).waitFor()
+      await manager.click('#prevUser')
+      await manager.getByText('第 1 页', { exact: true }).waitFor()
+    }
+    await search(site === 'platform' ? '联调' : phone)
     await manager.selectOption('#user', { label: '联调用户　' + phone })
     await manager.selectOption('#role', { label: role + '（启用）' })
     await click(manager, '确定')
@@ -70,22 +92,26 @@ test('个人注册、双站独立开通、退出和撤权', { skip: !(port && ad
     await row.waitFor()
     await click(manager, '添加账号')
     await manager.waitForSelector('#user')
+    await search(phone)
     assert.ok(!(await manager.innerText('#user')).includes(phone))
     await click(manager, '取消')
     await login(user, phone, password)
     await user.locator('tbody tr').filter({ hasText: phone }).waitFor()
     assert.equal(await user.getByText('添加账号').count(), 0)
     sites.push({ user, manager, row })
+    await entries(sites.length === 1 ? ['/platform/'] : ['/platform/', '/product/'])
   }
   await click(sites[0].user, '登录人：联调用户')
   await click(sites[0].user, '退出登录')
   await sites[0].user.waitForSelector('.login')
   await sites[1].user.reload()
   await sites[1].user.waitForSelector('table')
+  await entries(['/platform/', '/product/'])
   for (const { manager, row } of sites) {
     await click(row, '删除')
     await click(manager, '确定')
     await row.waitFor({ state: 'detached' })
+    await entries(manager === sites[0].manager ? ['/product/'] : [])
   }
   await sites[1].user.reload()
   await sites[1].user.waitForSelector('.login')

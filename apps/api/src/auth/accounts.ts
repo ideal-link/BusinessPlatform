@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 
 export const adminRoles = ['admin', 'platform-admin', 'product-admin'] as const
 export type Account = {
+  user_id: string
   login: string
   roles: string[]
   owner: boolean
@@ -36,7 +37,7 @@ export class AccountError extends Error {
 export const loginPattern = /^[a-z0-9][a-z0-9_.-]{1,47}$/
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
-const fields = 'login,roles,owner,employee,enabled,revision,must_change'
+const fields = 'user_id,login,roles,owner,employee,enabled,revision,must_change'
 let pending = 0
 async function derive(password: string, salt: string): Promise<Buffer> {
   if (pending >= 3) throw new AccountError(429, '操作频繁，请稍后再试')
@@ -91,6 +92,7 @@ export class Accounts {
     grant: string,
     profile: Buffer,
     agreement: string,
+    tokens: string[],
   ) {
     const expired = () => new AccountError(410, '验证已失效，请重新验证')
     const hash = digest(grant)
@@ -107,19 +109,20 @@ export class Accounts {
          WHERE tenant=$1 AND binding=$2 AND digest=$3 AND expires>now() RETURNING tenant
        ), created AS (
          INSERT INTO bp_auth.accounts(tenant,login,verifier,owner,roles,employee,must_change,phone)
-         SELECT tenant,$4::text,$5,false,'{}'::text[],NULL,false,$4::text FROM consumed RETURNING tenant,login
+         SELECT tenant,$4::text,$5,false,'{}'::text[],NULL,false,$4::text FROM consumed RETURNING tenant,login,user_id
        ), saved AS (
-         INSERT INTO bp_auth.registration_profiles(tenant,login,profile,key_version,agreement)
-         SELECT tenant,login,$6,'v1',$7 FROM created RETURNING tenant
+         INSERT INTO bp_auth.registration_profiles(tenant,login,profile,key_version,agreement,name_tokens)
+         SELECT tenant,login,$6,'v1',$7,$8 FROM created RETURNING tenant
        )
        INSERT INTO bp_auth.changes(tenant,subject,changed_by,action)
-       SELECT tenant,$2,'self','register' FROM saved RETURNING subject`,
+       SELECT tenant,user_id::text,user_id::text,'register' FROM created RETURNING subject`,
       binding,
       hash,
       login,
       await encode(password),
       profile,
       agreement,
+      tokens,
     )
     if (!result.length) throw expired()
   }
@@ -183,6 +186,13 @@ export class Accounts {
   async ready() {
     const [owner] = await this.query('SELECT login FROM bp_auth.accounts WHERE tenant=$1 AND owner')
     if (!owner) throw new Error('ACCOUNT_SETUP_REQUIRED')
+  }
+  async legacyPrincipal(login: string) {
+    const [row] = await this.query<{ user_id: string }>(
+      'SELECT user_id FROM bp_auth.accounts WHERE tenant=$1 AND login=$2',
+      login,
+    )
+    return row?.user_id
   }
   async list() {
     return this.query(
@@ -276,7 +286,7 @@ export class Accounts {
   }
   async setPassword(user: Account, next: string) {
     await this.change(
-      user.login,
+      user.user_id,
       user.login,
       'password',
       `UPDATE bp_auth.accounts SET verifier=$4,must_change=false,revision=revision+1,changed_at=now()
@@ -289,9 +299,9 @@ export class Accounts {
   private async change(by: string, login: string, action: string, sql: string, ...args: unknown[]) {
     const n = args.length + 3
     const result = await this.query(
-      `WITH updated AS (${sql} RETURNING tenant,login)
+      `WITH updated AS (${sql} RETURNING tenant,user_id)
       INSERT INTO bp_auth.changes(tenant,subject,changed_by,action)
-        SELECT tenant,login,$${n},$${n + 1} FROM updated RETURNING subject`,
+        SELECT tenant,user_id::text,$${n},$${n + 1} FROM updated RETURNING subject`,
       login,
       ...args,
       by,
@@ -307,13 +317,14 @@ export class Accounts {
     roles: string[],
     employee: string | null,
     enabled: boolean,
+    preserveSiteRoles = false,
   ) {
     if (!by.owner || by.must_change || !by.enabled)
       throw new AccountError(403, '仅账号管理员可操作')
     const temp = action === 'edit' ? null : random(18)
     if (action === 'create') {
       await this.change(
-        by.login,
+        by.user_id,
         login,
         action,
         `INSERT INTO bp_auth.accounts
@@ -324,7 +335,7 @@ export class Accounts {
       )
     } else if (action === 'reset') {
       await this.change(
-        by.login,
+        by.user_id,
         login,
         action,
         `UPDATE bp_auth.accounts SET verifier=$4,
@@ -336,7 +347,7 @@ export class Accounts {
     } else if (by.login === login) {
       // An owner can link their own employee without losing account management.
       await this.change(
-        by.login,
+        by.user_id,
         login,
         'link',
         `UPDATE bp_auth.accounts SET employee=$4,
@@ -346,16 +357,17 @@ export class Accounts {
       )
     } else {
       await this.change(
-        by.login,
+        by.user_id,
         login,
         action,
-        `UPDATE bp_auth.accounts SET roles=$4,
+        `UPDATE bp_auth.accounts SET roles=CASE WHEN $7 THEN array_remove(roles,'admin') || $4::text[] ELSE $4::text[] END,
         employee=$5,enabled=$6,revision=revision+1,changed_at=now()
         WHERE tenant=$1 AND login=$2 AND revision=$3 AND NOT owner`,
         revision,
         roles,
         employee,
         enabled,
+        preserveSiteRoles,
       )
     }
     return { temporaryPassword: temp }

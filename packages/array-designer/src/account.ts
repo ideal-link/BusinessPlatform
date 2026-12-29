@@ -7,6 +7,7 @@ type Identity = {
   origins?: { enterprise: string; platform: string; product: string }
   demo?: boolean
   login: string
+  applications?: string[]
   roles: string[]
   posts: Actor[]
   mustChange?: boolean
@@ -14,7 +15,11 @@ type Identity = {
 export let account: Identity
 export const resourceAllowed = (op: string) =>
   !account?.rights || account.rights.includes('resource.' + op)
-export const allowed = (role: string) => account.demo || account.roles.includes(role)
+export const allowed = (role: string) =>
+  account.demo ||
+  (account.applications && role.endsWith('-admin')
+    ? account.applications.includes(role.slice(0, -6))
+    : account.roles.includes(role))
 export const enterprise = () => allowed('admin') || !!account.posts.length
 
 export async function openPortal(render: () => void) {
