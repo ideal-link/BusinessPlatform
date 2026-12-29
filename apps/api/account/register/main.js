@@ -4,16 +4,7 @@ let enabled = false,
   grant = '',
   verified = ''
 const error = (msg) => ($('error').textContent = msg)
-async function post(path, data) {
-  const r = await fetch('/auth/' + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-BP-Request': '1' },
-    body: JSON.stringify(data),
-  })
-  const result = await r.json()
-  if (!r.ok) throw Error(result.message || result.error || '请求失败，请重试')
-  return result
-}
+const post = (path, data) => accountRequest('/auth/' + path, data)
 function view(id) {
   for (const page of ['extra', 'personal', 'result']) $(page).hidden = page !== id
   $('steps').hidden = !['personal', 'extra'].includes(id)
@@ -107,7 +98,7 @@ action('extra', 'onsubmit', async () => {
     throw Error('请检查证件号码')
   const password = $('pwd').value
   try {
-    await post('register', {
+    const result = await post('register', {
       grant,
       phone: verified,
       password,
@@ -117,7 +108,19 @@ action('extra', 'onsubmit', async () => {
       agreed: $('agree').checked,
       agreementVersion,
     })
+    if (result.ok !== true) throw Object.assign(Error('注册结果待确认'), { uncertain: true })
   } catch (e) {
+    if (e.uncertain) {
+      grant = verified = ''
+      $('personal').reset()
+      $('extra').reset()
+      view('result')
+      document.querySelector('#result strong').hidden = true
+      document.querySelector('#result h2').textContent = '注册结果待确认'
+      document.querySelector('#result p').textContent =
+        '暂时无法确认是否注册成功，请先用手机号和刚设置的密码登录。确认未注册后再重新注册。'
+      return
+    }
     if (e.message.includes('失效')) {
       $('phone').oninput()
       view('personal')
@@ -140,11 +143,21 @@ action('extra', 'onsubmit', async () => {
     document.querySelector('#result p').textContent = '自动登录失败，请使用手机号和刚设置的密码登录账号中心。'
   }
 })
-view('personal')
-post('register/config', {})
-  .then((r) => {
-    enabled = r.enabled === true
-    agreementVersion = r.agreementVersion
-    if (!enabled) return location.replace('/account')
-  })
-  .catch(() => location.replace('/account'))
+async function loadConfig() {
+  $('retryConfig').hidden = true
+  $('personal').hidden = true
+  error('正在加载注册配置…')
+  try {
+    const config = await post('register/config', {})
+    if (config.enabled === false) return location.replace('/account')
+    if (config.enabled !== true || !config.agreementVersion) throw Error()
+    agreementVersion = config.agreementVersion
+    enabled = true
+    view('personal')
+  } catch {
+    error('暂时无法加载注册配置，请检查网络后重试。')
+    $('retryConfig').hidden = false
+  }
+}
+$('retryConfig').onclick = loadConfig
+loadConfig()

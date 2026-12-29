@@ -106,6 +106,7 @@ export async function installAccounts(
     ['/account', 'index.html'],
     ['/account.css', 'style.css'],
     ['/account.js', 'app.js'],
+    ['/account-request.js', 'request.js'],
     ['/login.js', 'login.js'],
     ['/login.css', 'login.css'],
     ['/landscape.svg', 'landscape.svg'],

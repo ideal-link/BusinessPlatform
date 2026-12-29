@@ -93,7 +93,8 @@ function initLogin() {
     el('scanPanel').hidden = !scan
     el('login').hidden = scan
     el('backToLogin').hidden = !scan && !recover
-    el('signupLink').style.display = scan || recover ? 'none' : ''
+    for (const link of ['signupLink', 'retrySignup'])
+      el(link).style.display = scan || recover ? 'none' : ''
     el('passwordRow').hidden = pass.disabled = el('rememberBox').hidden = !password
     el('codeRow').hidden = el('smsCode').disabled = password
     el('recoverRow').hidden = el('newPass').disabled = el('againPass').disabled = !recover
@@ -161,7 +162,15 @@ function initLogin() {
         )
           throw new Error('请按上方规则设置新密码')
         if (next !== el('againPass').value) throw new Error('两次输入的密码不一致')
-        await personal('recover', { ...verify, next })
+        try {
+          await personal('recover', { ...verify, next })
+        } catch (err) {
+          if (!err.uncertain) throw err
+          select('password')
+          history.replaceState(null, '', el('backToLogin').href)
+          notice('暂时无法确认重置结果，请先用新密码登录。若仍无法登录，请重新获取验证码找回密码。')
+          return
+        }
         select('password')
         history.replaceState(null, '', el('backToLogin').href)
         info('重置成功，请用新密码登录。')

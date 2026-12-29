@@ -29,21 +29,17 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload()
 })
 async function request(path, body) {
-  const options = body
-    ? {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-BP-Request': '1' },
-        body: JSON.stringify(body),
-      }
-    : {}
-  const r = await fetch('/auth/' + path, options)
-  if (path === 'me' && r.status === 401) {
-    await r.text()
-    return null
+  try {
+    const result = await accountRequest('/auth/' + path, body)
+    if (path === 'me' && !result.demo && typeof result.login !== 'string')
+      throw Error('暂时无法验证，请稍后重试')
+    if (path === 'personal' && body.action === 'recover' && result.reset !== true)
+      throw Object.assign(Error('暂时无法确认重置结果'), { uncertain: true })
+    return result
+  } catch (err) {
+    if (path === 'me' && err.status === 401) return null
+    throw err
   }
-  const result = await r.json()
-  if (!r.ok) throw new Error(result.error || '操作失败')
-  return result
 }
 function action(id, fn) {
   const element = el(id),
@@ -51,6 +47,7 @@ function action(id, fn) {
   element.addEventListener(form ? 'submit' : 'click', async (e) => {
     e.preventDefault()
     const btn = form ? e.submitter : element
+    if (btn?.disabled) return
     if (btn) btn.disabled = true
     notice('')
     text('editorError', '')
@@ -77,16 +74,42 @@ function portal(url, title) {
   a.textContent = title
   el('portals').append(a)
 }
+async function loadSignup() {
+  const retry = el('retrySignup')
+  retry.disabled = true
+  try {
+    const config = await request('register/config', {})
+    if (typeof config.enabled !== 'boolean') throw Error()
+    retry.hidden = true
+    el('signupLink').hidden = !config.enabled
+  } catch {
+    retry.hidden = false
+  } finally {
+    retry.disabled = false
+  }
+}
+el('retrySignup').onclick = loadSignup
 async function openAccount() {
-  const me = await request('me')
+  const retry = el('retryAccount')
+  if (retry.disabled) return
+  retry.disabled = true
+  if (!retry.hidden) text('notice', '正在验证登录状态…')
+  let me
+  try {
+    me = await request('me')
+  } catch (err) {
+    notice(err.message)
+    show('retryAccount')
+    return
+  } finally {
+    retry.disabled = false
+  }
+  retry.hidden = true
+  text('notice', '')
   if (!me) {
     initLogin()
     show('guest')
-    request('register/config', {})
-      .then((config) => {
-        if (config.enabled && !scanKey()) show('signupLink')
-      })
-      .catch(() => {})
+    if (!scanKey()) await loadSignup()
     return
   }
   if (me.demo) {
@@ -229,7 +252,19 @@ action('confirmReset', () =>
   save({ action: 'reset', login: resetting.login, revision: resetting.revision }),
 )
 action('logout', async () => {
-  await request('logout', {})
+  for (const id of ['admin', 'security', 'home', 'approvePanel']) el(id).hidden = true
+  text('who', '')
+  notice('正在退出…')
+  try {
+    await request('logout', {})
+  } catch {
+    try {
+      if (!(await request('me'))) return changed()
+    } catch {}
+    text('logout', '重试退出')
+    notice('暂时无法确认是否已退出，请重试退出。')
+    return
+  }
   changed()
 })
 action('password', async (form) => {
@@ -237,4 +272,11 @@ action('password', async (form) => {
   await request('password', { old: form.get('old'), next: form.get('next') })
   changed()
 })
-openAccount().catch((e) => notice(e.message))
+function startAccount() {
+  openAccount().catch((err) => notice(err.message))
+}
+el('retryAccount').onclick = startAccount
+window.addEventListener('online', () => {
+  if (!el('retryAccount').hidden) startAccount()
+})
+startAccount()

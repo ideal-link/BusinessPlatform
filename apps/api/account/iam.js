@@ -30,7 +30,10 @@ let state,
   q = '',
   rows = [],
   timer,
-  loading = false,
+  loading,
+  checking,
+  retryTimer,
+  recovery,
   seq = 0
 const can = (k) => state.rights.includes(k)
 const btn = (action, label, style = '') =>
@@ -63,20 +66,23 @@ function toast(message) {
   $('[role=status]').textContent = message
   timer = setTimeout(() => ($('[role=status]').textContent = ''), 4000)
 }
-async function api(action, data = {}) {
-  const res = await fetch('/iam/' + site, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-BP-Request': '1' },
-    body: JSON.stringify({ action, ...data }),
-  })
-  const value = await res.json()
-  if (!res.ok)
-    throw Object.assign(Error(res.status === 503 ? '暂时无法验证，请稍后重试' : value.error), {
-      status: res.status,
-    })
-  return value
+const unavailable = '暂时无法验证，请稍后重试'
+async function api(action, data = {}, signal) {
+  const result = await accountRequest('/iam/' + site, { action, ...data }, { site: true, signal })
+  if (action === 'session' && (!result.me?.account || !Array.isArray(result.rights) ||
+      !Array.isArray(result.menus) || !Number.isInteger(result.version)))
+    throw Object.assign(Error(unavailable), { uncertain: true })
+  if ((action.includes('.') || action === 'logout' || action === 'login') &&
+      typeof result.exit !== 'boolean')
+    throw Object.assign(Error(unavailable), { uncertain: true })
+  return result
 }
-function login(message = '') {
+function login(message = '', retry) {
+  clearTimeout(retryTimer)
+  recovery = retry
+  loading?.abort()
+  loading = null
+  checking = null
   seq++
   state = null
   box.close()
@@ -85,6 +91,22 @@ function login(message = '') {
   menu = ''
   page = 1
   q = ''
+  if (retry) {
+    root.innerHTML =
+      '<div class="login-page"><section><h1>' + title +
+      '</h1><div class="login"><div role="alert" class="error">' + esc(message) +
+      '</div><button class="primary">' + (retry === 'logout' ? '重试退出' : '重新验证') +
+      '</button></div></section></div>'
+    const button = $('.login button')
+    button.onclick = () => {
+      if (retry === 'logout') return logout()
+      button.disabled = true
+      refresh()
+    }
+    if (retry === 'session' && navigator.onLine)
+      retryTimer = setTimeout(() => button.click(), 5000)
+    return
+  }
   root.innerHTML =
     '<div class="login-page"><section><h1>欢迎登录' +
     title +
@@ -100,10 +122,12 @@ function login(message = '') {
     const button = $('.login button')
     if (button.disabled) return
     button.disabled = true
+    const id = seq
     try {
       await api('login', { login: $('.login input').value, password: $('[type=password]').value })
-      await refresh()
+      if (id === seq) await refresh()
     } catch (err) {
+      if (id !== seq) return
       $('.error').textContent =
         err.status === 401
           ? '账号或密码错误'
@@ -113,6 +137,23 @@ function login(message = '') {
     } finally {
       button.disabled = false
     }
+  }
+}
+async function logout() {
+  history.replaceState(null, '', location.pathname)
+  login('正在退出…', 'logout')
+  $('.login button').disabled = true
+  try {
+    await api('logout')
+    login('已退出当前后台')
+  } catch {
+    // Only a definitive denial confirms that the old session no longer works.
+    try {
+      await api('session')
+    } catch (err) {
+      if (err.status === 401) return login('已退出当前后台')
+    }
+    login('暂时无法确认是否已退出，请重试退出。', 'logout')
   }
 }
 function modal(title, body, save) {
@@ -133,12 +174,16 @@ function modal(title, body, save) {
   form.onsubmit = async (e) => {
     e.preventDefault()
     if (!save || loading) return
-    loading = true
+    const pending = new AbortController()
+    loading = pending
+    const submit = form.querySelector('button.primary')
+    submit.disabled = true
     try {
       await save()
     } catch (err) {
+      if (loading !== pending || !box.open) return
+      if (err.status === 401) return login(err.message)
       if (
-        err.status === 401 ||
         err.status === 403 ||
         (err.status === 409 &&
           err.message !== '角色名称已存在' &&
@@ -146,9 +191,14 @@ function modal(title, body, save) {
       ) {
         box.close()
         await refresh()
+        if (!state) return
         if (err.message.includes('请勿重复添加') && menu === 'account' && can('account.edit')) {
-          await accountForm()
-          $('dialog .error').textContent = err.message
+          try {
+            await accountForm()
+          } catch (error) {
+            return readError(error)
+          }
+          if (box.open) $('dialog .error').textContent = err.message
         } else toast(err.message)
       } else {
         const error = $('dialog .error')
@@ -156,9 +206,15 @@ function modal(title, body, save) {
         error.scrollIntoView({ block: 'nearest' })
       }
     } finally {
-      loading = false
+      if (loading === pending) loading = null
+      submit.disabled = false
     }
   }
+}
+function readError(err) {
+  if (err.status === 401) return login(err.message)
+  if (err.status === 403) return refresh()
+  toast(err.message)
 }
 // Replace the editor with the same confirmation dialog used for status and deletion.
 function confirmChange(message, apply) {
@@ -219,10 +275,15 @@ function shell(s) {
   return false
 }
 async function refresh(poll = false) {
+  // A slow answer must not be invalidated by the next timer or focus event.
+  if (poll && (checking || loading)) return
+  clearTimeout(retryTimer)
   const id = ++seq
+  checking = id
   try {
     const s = await api('session')
     if (id !== seq) return
+    recovery = null
     if (
       poll &&
       state?.version === s.version &&
@@ -326,21 +387,68 @@ async function refresh(poll = false) {
       refresh()
     }
   } catch (err) {
-    if (id === seq)
-      login(
-        !state && err.status === 401 ? '' : err.status ? err.message : '暂时无法验证，请稍后重试',
-      )
+    if (id !== seq) return
+    if (err.uncertain) login(unavailable, 'session')
+    else login(!state && err.status === 401 ? '' : err.message)
+  } finally {
+    if (checking === id) checking = null
   }
 }
 async function commit(op, r, data = {}) {
-  seq++
+  const id = ++seq
   const source = menu
-  const result = await api(menu + '.' + op, {
-    id: r?.id,
-    version: r?.version,
-    count: r?.count,
-    ...data,
-  })
+  const pending = loading
+  const form = box.querySelector('form')
+  const cancel = form.querySelector('footer [data-action=close]')
+  cancel.textContent = '停止等待'
+  const fields = [...form.querySelectorAll('input, select, textarea')].filter((f) => !f.disabled)
+  for (const field of fields) field.disabled = true
+  let result
+  try {
+    result = await api(source + '.' + op, {
+      id: r?.id,
+      version: r?.version,
+      count: r?.count,
+      ...data,
+    }, pending.signal)
+  } catch (err) {
+    if (id !== seq) return
+    if (!err.uncertain) throw err
+    // Every site write advances version. Only allow a manual retry if the
+    // session still belongs to the same account and the snapshot is unchanged.
+    cancel.disabled = true
+    cancel.textContent = '核对中…'
+    form.querySelector('.error').textContent = '正在核对保存结果…'
+    let current
+    try {
+      current = await api('session')
+    } catch (checkError) {
+      if (id !== seq) return
+      return login(
+        checkError.uncertain ? unavailable + '。保存结果待核实。' : checkError.message,
+        checkError.uncertain ? 'session' : undefined,
+      )
+    }
+    if (id !== seq) return
+    if (
+      current.me.account !== state.me.account ||
+      current.version !== state.version ||
+      JSON.stringify(current.rights) !== JSON.stringify(state.rights)
+    ) {
+      box.close()
+      page = 1
+      q = ''
+      await refresh()
+      if (state) toast('数据已更新，请核对最新列表，避免重复提交。')
+      return
+    }
+    throw Error('暂时无法确认保存结果，复核时数据尚未变化。请核对后再重试。')
+  } finally {
+    for (const field of fields) field.disabled = false
+    cancel.disabled = false
+    cancel.textContent = '取消'
+  }
+  if (id !== seq) return
   box.close()
   if (result.exit)
     return login(
@@ -512,12 +620,21 @@ async function accountForm(r) {
       : '')
   $('#role').onchange()
 }
+function stopWaiting() {
+  if (!loading) return box.close()
+  loading.abort()
+}
+box.oncancel = (e) => {
+  if (!loading) return
+  e.preventDefault()
+  stopWaiting()
+}
 document.onclick = async (e) => {
   const k = e.target.dataset.action
-  if (!k || loading) return
+  if (k === 'close') return stopWaiting()
+  if (!k || loading || !state) return
   const r = rows[e.target.closest('tr')?.dataset.i]
   try {
-    if (k === 'close') return box.close()
     if (k === 'messages') return toast('暂无新消息')
     if (k === 'example') return toast('仅演示操作可见性')
     if (k === 'profile')
@@ -530,12 +647,7 @@ document.onclick = async (e) => {
           '</p>' +
           btn('logout', '退出登录', 'danger'),
       )
-    if (k === 'logout') {
-      seq++
-      await api('logout')
-      history.replaceState(null, '', location.pathname)
-      return login()
-    }
+    if (k === 'logout') return logout()
     if (k === 'members') {
       const request = seq
       const list = await api('members', { id: r.id })
@@ -597,24 +709,29 @@ document.onclick = async (e) => {
     } else return
     await refresh()
   } catch (err) {
-    if (box.open) $('dialog .error').textContent = err.message
-    else toast(err.message)
+    if (state) readError(err)
   }
 }
 setInterval(() => {
   if (state && !loading && !document.hidden && $('main')?.children.length) refresh(true)
 }, 5000)
-addEventListener('pageshow', () => refresh())
-addEventListener('online', () => refresh())
+addEventListener('pageshow', (event) => {
+  if (recovery === 'logout') return
+  if (event.persisted) login('正在验证…', 'session')
+  refresh()
+})
+addEventListener('online', () => {
+  if (recovery === 'session' && !checking) refresh()
+})
 addEventListener('offline', () => {
-  if (state) login('暂时无法验证，请稍后重试')
+  if (state) login(unavailable + (loading ? '。保存结果待核实。' : ''), 'session')
 })
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state && !loading) refresh(true)
 })
 
 addEventListener('hashchange', () => {
-  if (state) {
+  if (state && !loading) {
     menu = ''
     page = 1
     q = ''
