@@ -272,6 +272,7 @@ test('经营取数组合消息数组，跨部门查看已读率并切换岗位�
     ]) {
       await page.goto(url + path)
       await expand()
+      await choose('取数权限上限', '统计和受限明细')
       await fill('最少人数', '1')
       await click(submit)
       await saved()
@@ -281,6 +282,8 @@ test('经营取数组合消息数组，跨部门查看已读率并切换岗位�
     await expand()
     await choose('总经理取数权限', '仅统计')
     await choose('总经理取数范围', '全企业')
+    await choose('人事专员取数权限', '统计和受限明细')
+    await choose('人事专员取数范围', '全企业')
     await capture('report-grants')
     await click('保存取数岗位')
     await saved()
@@ -326,6 +329,26 @@ test('经营取数组合消息数组，跨部门查看已读率并切换岗位�
     assert.doesNotMatch(await table.innerText(), /财务会计|安全员/)
     await page.setViewportSize({ width: 390, height: 844 })
     await capture('report-mobile')
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      '手机页面出现横向溢出',
+    )
+    await page.setViewportSize({ width: 1280, height: 900 })
+    assert.equal(await page.getByText('查看明细', { exact: true }).count(), 0)
+    await actor('刘佳 · 人事专员')
+    await choose('数据来源', '消息收发与阅读 · 接收量')
+    await click('查看明细')
+    await page
+      .getByRole('row')
+      .filter({ hasText: '材料员' })
+      .getByRole('button', { name: '追溯变更' })
+      .click()
+    const history = page.getByRole('table', { name: '数元变更记录' })
+    await history.getByText('修改', { exact: true }).waitFor()
+    assert.match(await history.innerText(), /身份受限/)
+    assert.doesNotMatch(await history.innerText(), /林晓|请核对资料|仅供本人查阅/)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await capture('report-history')
     assert(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       '手机页面出现横向溢出',

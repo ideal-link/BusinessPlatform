@@ -13,6 +13,8 @@ class QueryService implements QueryPort {
     const catalog = await log.sdk('catalog', [], () => client.catalog())
     const entry = catalog.find((a) => a.id === arrayId)
     assert(entry && Object.keys(entry.fields).length, 'ARRAY_FORBIDDEN')
+    assert(input.historyOffset === undefined || input.historyId, 'INVALID_HISTORY_QUERY')
+    assert(!input.historyId || (entry.report && input.details), 'DETAIL_FORBIDDEN')
     if (entry.report) {
       assert(!input.withPosts && !measure, 'INVALID_MEASURE')
       const ids = [arrayId, ...(input.include ?? [])]
@@ -66,8 +68,22 @@ class QueryService implements QueryPort {
             offset,
           })
         : { rows: [], next: null }
+      // Only drill into a row returned by the same authorized, filtered page.
+      let history: Report['history']
+      if (input.historyId) {
+        assert(
+          rows.rows.some((r) => r.$event === input.historyId),
+          'RECORD_NOT_FOUND',
+        )
+        history = await client.moduleHistory({
+          arrayId,
+          recordId: input.historyId,
+          offset: input.historyOffset,
+          limit: 10,
+        })
+      }
       const totals = await log.sdk('combine', plan, () => client.combine(plan))
-      return { rows, totals }
+      return history ? { rows, totals, history } : { rows, totals }
     }
     assert(!input.include && !input.details && !input.page, 'INVALID_ARRAY_SELECTION')
     const base = entry.kind === 'base'

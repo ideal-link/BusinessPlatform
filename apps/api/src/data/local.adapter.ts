@@ -115,6 +115,7 @@ export class LocalDataAdapter extends DataAdapter {
       unitHistory,
       listOperations,
       queryRows,
+      moduleHistory: client.moduleHistory,
       combine,
       baseArrays: async () => client.baseArrays(),
     }

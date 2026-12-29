@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { only } from '../operations/facts.mjs';
 import { registry } from './model.mjs';
+import { CHANGE } from '../operations/models.mjs';
 
 // A trusted model contributes a group of logical arrays. Never send SQL or
 // column names to the admin consoles. Reuse the existing resource journal.
@@ -150,7 +151,7 @@ export function moduleReports(models) {
 
 // Only validated identifiers from the registered model participate in SQL.
 // Each projection retains the original event time and uses its own organization address.
-export function projection(binding, tenant, pg, detail) {
+export function projection(binding, tenant, pg, detail, original = false) {
   const { a, entry, prefix, identity, spec } = binding;
   assert.ok(!detail || entry.report.access === 'detail', 'DETAIL_FORBIDDEN');
   const col = (k) => 'r."' + k + '"';
@@ -175,11 +176,40 @@ export function projection(binding, tenant, pg, detail) {
       $policy: snap('policy'),
       $origin: snap('origin'),
     });
+  // The first value only exists if this particular projection was observed
+  // when it became active. Never substitute the current value on older rows.
+  const initial = pg
+    ? "(d.delta::jsonb->>'initial')='true'"
+    : "json_extract(d.delta,'$.initial')=1";
+  const lineage = 'd.organization_id=r.organization_id AND d.matter_no=r.id AND d.org_array_id=?';
   const field = (key) => {
     if (Object.hasOwn(d, key)) return { type: 'text', sql: d[key] };
     assert.ok(typeof key === 'string' && Object.hasOwn(a.units, key), 'UNIT_READ_FORBIDDEN');
     const u = a.units[key],
       value = col(u.column);
+    if (original) {
+      // Both identifiers come from validated schema codes, never user input.
+      const extract = pg ? "(d.delta::jsonb->>'after')" : "json_extract(d.delta,'$.after')";
+      const valueSql =
+        entry.fields[key].type === 'integer' ? 'CAST(' + extract + ' AS BIGINT)' : extract;
+      return {
+        ...entry.fields[key],
+        sql:
+          '(SELECT ' +
+          valueSql +
+          ' FROM ' +
+          CHANGE +
+          " d WHERE d.organization_id=r.organization_id AND d.matter_no=r.id AND d.org_array_id='" +
+          entry.id +
+          "' AND d.unit_key='" +
+          prefix +
+          ':' +
+          key +
+          "' AND " +
+          initial +
+          ' LIMIT 1)',
+      };
+    }
     return {
       ...entry.fields[key],
       sql: u.present ? 'CASE WHEN ' + value + ' IS NULL THEN 0 ELSE 1 END' : value,
@@ -187,6 +217,12 @@ export function projection(binding, tenant, pg, detail) {
   };
   const params = [tenant],
     filters = ['r.organization_id = ?', at + ' IS NOT NULL'];
+  if (original) {
+    filters.push(
+      'EXISTS (SELECT 1 FROM ' + CHANGE + ' d WHERE ' + lineage + ' AND ' + initial + ')',
+    );
+    params.push(entry.id);
+  }
   if (entry.scope === 'department') {
     filters.push(snap('department') + ' = ?');
     params.push(identity.department.id);

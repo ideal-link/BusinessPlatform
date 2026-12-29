@@ -88,8 +88,10 @@ function validateClassification(policy, fields, reporting) {
   assert.ok(plain(policy), 'MODEL_CLASSIFICATION_REQUIRED');
   if (policy.kind === 'private') {
     assert.ok(
-      only(policy, ['kind', 'reason']) && typeof policy.reason === 'string' &&
-        policy.reason.trim().length > 0 && !reporting,
+      only(policy, ['kind', 'reason']) &&
+        typeof policy.reason === 'string' &&
+        policy.reason.trim().length > 0 &&
+        !reporting,
       'INVALID_PRIVATE_MODEL',
     );
     return;
@@ -103,21 +105,26 @@ function validateClassification(policy, fields, reporting) {
     if (event.subject) mapped.add(event.subject);
     for (const unit of Object.values(event.units)) mapped.add(unit.column);
   }
+  const columns = Object.keys(fields).filter((key) => !reporting.protected.has(key));
   if (policy.kind === 'business') {
     assert.ok(only(policy, ['kind']), 'INVALID_MODEL_CLASSIFICATION');
+    const missing = columns.filter((key) => !mapped.has(key));
+    assert.ok(!missing.length, 'UNMAPPED_BUSINESS_FIELDS ' + missing.sort().join(','));
     return;
   }
   const { reportingFields, privateFields } = policy;
   assert.ok(
     only(policy, ['kind', 'reportingFields', 'privateFields']) &&
-      Array.isArray(reportingFields) && reportingFields.length &&
-      Array.isArray(privateFields) && privateFields.length,
+      Array.isArray(reportingFields) &&
+      reportingFields.length &&
+      Array.isArray(privateFields) &&
+      privateFields.length,
     'MIXED_MODEL_FIELDS_REQUIRED',
   );
   const declared = [...reportingFields, ...privateFields];
-  const columns = Object.keys(fields).filter((key) => !reporting.protected.has(key));
   assert.ok(
-    new Set(declared).size === declared.length && declared.length === columns.length &&
+    new Set(declared).size === declared.length &&
+      declared.length === columns.length &&
       columns.every((key) => declared.includes(key)),
     'INVALID_MIXED_MODEL_FIELDS',
   );
@@ -239,7 +246,15 @@ function compile(owner, model) {
     });
   }
   validateClassification(model.classification, fields, reporting);
-  return { owner, table, name: model.name, versions, fields, reporting };
+  return {
+    owner,
+    table,
+    name: model.name,
+    versions,
+    fields,
+    reporting,
+    classification: model.classification.kind,
+  };
 }
 
 export function defineModel(model) {

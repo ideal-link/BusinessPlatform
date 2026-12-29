@@ -55,6 +55,7 @@
     "phase2/reference.mjs",
     "phase2/*.sql",
     "docs/sdk.md",
-    "examples/sdk.mjs"
+    "examples/sdk.mjs",
+    "examples/inventory.mjs"
   ]
 }
