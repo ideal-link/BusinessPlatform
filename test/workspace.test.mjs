@@ -75,3 +75,62 @@ test('切换启动目录仍定位原有 var 和企业前端构建结果，支持
     assert.match(index, /src="\/assets\/[^"]+\.js"/)
   }
 })
+
+test('业务模块可以在当前岗位下自定义事务，模块归属与登录身份由服务端绑定', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { LocalDataAdapter } = await import('../apps/api/build/src/data/local.adapter.js')
+  const { FeatureDataModule, ModuleData } = await import(
+    '../apps/api/build/src/data/data.module.js'
+  )
+  const { default: Message } = await import(
+    '../apps/api/build/src/modules/enterprise/messages/schemas/message.schema.js'
+  )
+  const adapter = new LocalDataAdapter()
+  const dir = await mkdtemp(resolve(tmpdir(), 'module-tx-'))
+  t.after(async () => {
+    await adapter.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  await adapter.open(dir)
+  const client = await adapter.post({
+    tenantId: adapter.tenantId,
+    companyId: adapter.companyId,
+    userId: 'lin',
+    postId: 'buyer',
+    requestId: 'transaction',
+    traceId: 'test',
+  })
+  function feature(name) {
+    const url = pathToFileURL(
+      resolve('apps/api/build/src/modules/enterprise', name, name + '.module.js'),
+    )
+    const module = FeatureDataModule.forFeature(url.href)
+    return module.providers.find((item) => item.provide === ModuleData).useFactory(adapter)
+  }
+  const data = feature('messages')
+  const list = (tx) => tx.model(Message).list({})
+  assert.throws(() => data.transaction({ ...client }, list), /UNKNOWN_MODEL_CLIENT/)
+  await assert.rejects(feature('other').transaction(client, list), /MODEL_FORBIDDEN/)
+  const message = {
+    request_id: 'request',
+    sender_name: 'Sender',
+    recipient: 'wang',
+    recipient_name: 'Recipient',
+    title: 'Title',
+    priority: 'normal',
+    body: 'Body',
+  }
+  await assert.rejects(
+    data.transaction(client, async (tx) => {
+      await tx.model(Message).create(message)
+      throw new Error('BUSINESS_ABORT')
+    }),
+    /BUSINESS_ABORT/,
+  )
+  assert.deepEqual(await data.model(client, Message).list({}), [])
+  const row = await data.transaction(client, (tx) => tx.model(Message).create(message))
+  assert.equal(row.created_by, 'lin')
+  assert.equal(row.created_post, 'buyer')
+  assert.equal((await data.transaction(client, list))[0].id, row.id)
+})

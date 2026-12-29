@@ -7,6 +7,7 @@ import type {
 } from '@nestjs/common'
 import assert from 'node:assert/strict'
 import { DataAdapter, type PlatformOptions } from './ports.ts'
+import type { TransactionWork } from '@ideal-link/database'
 import type { Model, Repository } from '@ideal-link/database/schema'
 import type { PostData } from './ports.ts'
 import { featureOwner } from './discovery.ts'
@@ -43,6 +44,7 @@ export class RequestQueue implements OnModuleInit, OnModuleDestroy, OnApplicatio
 }
 
 export abstract class ModuleData {
+  abstract transaction<T>(client: PostData, work: TransactionWork<T>): Promise<T>
   abstract model(client: PostData, definition: Model): Repository
 }
 
@@ -59,6 +61,10 @@ export class FeatureDataModule {
           provide: ModuleData,
           inject: [DataAdapter],
           useFactory: (adapter: DataAdapter): ModuleData => ({
+            transaction(client, work) {
+              assert(adapter.transaction, 'TRANSACTIONS_DISABLED')
+              return adapter.transaction(client, owner, work)
+            },
             model(client, definition) {
               assert(adapter.repository, 'MODELS_DISABLED')
               return adapter.repository(client, owner, definition)

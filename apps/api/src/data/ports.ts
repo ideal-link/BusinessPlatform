@@ -51,6 +51,11 @@ export interface ResourceData {
   execute(command: ResourceCommand): Promise<number>
 }
 export abstract class DataAdapter {
+  transaction?<T>(
+    client: PostData,
+    owner: string,
+    work: import('@ideal-link/database').TransactionWork<T>,
+  ): Promise<T>
   repository?(
     client: PostData,
     owner: string,
