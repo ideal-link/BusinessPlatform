@@ -24,8 +24,9 @@ const next = {
   backfill: { quality: 'good' },
   indexes: [{ fields: ['quality'] }],
 };
-const v1 = defineModel({ name: 'item', versions: [first] });
-const v2 = defineModel({ name: 'item', versions: [first, next] });
+const classification = { kind: 'private', reason: '仅用于本地迁移和索引测试' };
+const v1 = defineModel({ name: 'item', classification, versions: [first] });
+const v2 = defineModel({ name: 'item', classification, versions: [first, next] });
 const models = (model) => [{ owner, model }];
 async function setup(t, suffix) {
   const directory = await mkdtemp(join(tmpdir(), 'p0-schema-'));
@@ -55,7 +56,7 @@ test('模型限定标识符、所有权、类型及有序升级，不能传 SQL 
     { backfill: { quality: 'unknown' } },
     { indexes: [{ fields: ['unknown'] }] },
   ])
-    assert.throws(() => defineModel({ name: 'item', versions: [first, { ...next, ...patch }] }));
+    assert.throws(() => defineModel({ name: 'item', classification, versions: [first, { ...next, ...patch }] }));
   const target = { tenant: 'check', directory: '.' };
   await assert.rejects(
     manageSchemas('check', [...models(v2), ...models(v1)], target),
@@ -110,7 +111,7 @@ test('只读预览、受控迁移、重放、跨模块隔离与历史校验', as
   await upgraded.close();
   await assert.rejects(open(v1), /MODEL_DOWNGRADE/);
   await assert.rejects(manageSchemas('migrate', [], target), /UNREGISTERED_MODEL_TABLE/);
-  const edited = defineModel({ name: 'item', versions: [{ ...first, indexes: [] }, next] });
+  const edited = defineModel({ name: 'item', classification, versions: [{ ...first, indexes: [] }, next] });
   await assert.rejects(open(edited), /MODEL_HISTORY_CHANGED/);
 });
 
@@ -122,6 +123,7 @@ test('唯一索引冲突时，改名、增列、数据与账本一起回滚', as
   await db.close();
   const invalid = defineModel({
     name: 'item',
+    classification,
     versions: [
       first,
       { ...next, indexes: [{ fields: ['qty', 'quality'] }, { fields: ['quality'], unique: true }] },
@@ -162,7 +164,11 @@ test('独立库存模块也能发布取数数组，按部门联合任职统计�
   };
   const reporting = { key: 'inventory', label: '库存领用', arrays: { issue: event } };
   const reportingModel = (r) =>
-    defineModel({ name: 'item', versions: [{ ...first, reporting: r }] });
+    defineModel({
+      name: 'item',
+      classification: { kind: 'mixed', reportingFields: ['qty'], privateFields: ['name'] },
+      versions: [{ ...first, reporting: r }],
+    });
   const bad = (patch) => () =>
     reportingModel({ ...reporting, arrays: { issue: { ...event, ...patch } } });
   assert.throws(bad({ at: 'missing' }), /INVALID_MODEL_MAPPING/);

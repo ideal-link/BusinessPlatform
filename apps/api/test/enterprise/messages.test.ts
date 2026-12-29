@@ -22,7 +22,11 @@ test('消息中心从旧版数据升级，按本人收发、幂等、已读与�
   const binding = registrations.find((e) => e.model === Message)!
   assert.equal(binding.owner, 'enterprise.messages')
   assert.throws(() => featureOwner(import.meta.url), /INVALID_FEATURE_MODULE/)
-  const v1 = defineModel({ ...Message, versions: [Message.versions[0]] })
+  const v1 = defineModel({
+    ...Message,
+    classification: { kind: 'private', reason: 'V1 仅用于个人收件箱，尚未接入经营取数' },
+    versions: [Message.versions[0]],
+  })
   const models = [{ owner: binding.owner, model: v1 }]
   const legacy = await openDatabase({
     ...target,
