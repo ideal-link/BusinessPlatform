@@ -1,5 +1,5 @@
 import { ReportGrants } from './report-grants.js'
-import { account, allowed, businessRequest, enterprise } from './account.js'
+import { resourceAllowed, account, allowed, businessRequest, enterprise } from './account.js'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Layers3, RefreshCw, CheckCircle2, Boxes } from 'lucide-react'
 import type {
@@ -63,9 +63,13 @@ export function AdminConsole({
             {title}管理平台
           </strong>
           <span>
-            {account.demo ? '本地演示' : account.login} · {role}
+            {account.demo ? '本地演示' : account.login} · {account.roleName ?? role}
           </span>
-          {!account.demo && <a href="/account">账号中心</a>}
+          {account.site ? (
+            <a href={'/iam/' + scope}>管理首页</a>
+          ) : (
+            !account.demo && <a href="/account">账号中心</a>
+          )}
           {allowed(scope === 'platform' ? 'product-admin' : 'platform-admin') && (
             <a href={other.href}>
               {other.label}后台
@@ -214,7 +218,7 @@ export function ResourcePanel({
           {note}
         </div>
       )}
-      {catalog?.reports?.length ? (
+      {resourceAllowed('reportAccess') && catalog?.reports?.length ? (
         <ReportGrants catalog={catalog} pending={pending} save={save} />
       ) : null}
       {!catalog ? (
@@ -251,12 +255,13 @@ export function ResourcePanel({
               </button>
             ))}
 
-            {createButton?.((it) => {
-              create(it)
-              select(it.key)
-              status('')
-              fail('')
-            }, !!draft)}
+            {resourceAllowed('publish') &&
+              createButton?.((it) => {
+                create(it)
+                select(it.key)
+                status('')
+                fail('')
+              }, !!draft)}
             <div className="ra-path">
               {Object.entries(stage).map(([k, label], i) => (
                 <div key={k} className={scope === k ? 'ra-current' : ''}>

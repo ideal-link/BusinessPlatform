@@ -30,4 +30,22 @@ CREATE TABLE IF NOT EXISTS bp_auth.changes (
   tenant text NOT NULL, subject text NOT NULL, changed_by text NOT NULL,
   action text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now()
 );
+-- Identity v2. A verified phone belongs to exactly one principal per tenant.
+ALTER TABLE bp_auth.accounts ADD COLUMN IF NOT EXISTS phone text;
+CREATE UNIQUE INDEX IF NOT EXISTS identity_phone ON bp_auth.accounts(tenant,phone);
+CREATE TABLE IF NOT EXISTS bp_auth.registration_grants (
+  tenant text NOT NULL, binding text NOT NULL, digest text NOT NULL,
+  expires timestamptz NOT NULL, PRIMARY KEY (tenant,binding)
+);
+CREATE INDEX IF NOT EXISTS registration_expiry ON bp_auth.registration_grants(tenant,expires);
+CREATE TABLE IF NOT EXISTS bp_auth.registration_profiles (
+  tenant text NOT NULL, login text NOT NULL, profile bytea NOT NULL,
+  key_version text NOT NULL, agreement text NOT NULL,
+  agreed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant,login),
+  FOREIGN KEY (tenant,login) REFERENCES bp_auth.accounts(tenant,login)
+);
+UPDATE bp_auth.accounts a SET phone=a.login WHERE a.phone IS NULL AND EXISTS (
+ SELECT 1 FROM bp_auth.registration_profiles r WHERE r.tenant=a.tenant AND r.login=a.login
+);
 COMMIT;

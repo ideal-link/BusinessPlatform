@@ -1,5 +1,7 @@
 import 'reflect-metadata'
 import { Accounts } from '../auth/accounts.ts'
+import type { SendCode } from '../auth/personal-login.ts'
+import type { SiteMenus } from '../auth/site-menus.ts'
 import { installAccounts } from '../auth/http.ts'
 import { DataAdapter } from '../data/ports.ts'
 import { RequestQueue } from '../data/data.module.ts'
@@ -14,7 +16,7 @@ export async function startServer(
   folder: string,
   port: number,
   options: PlatformOptions = {},
-  auth?: { origin?: string },
+  auth?: { origin?: string; menus?: SiteMenus; sendCode?: SendCode },
 ) {
   const adapter = new FastifyAdapter({
     routerOptions: { ignoreTrailingSlash: true },
@@ -56,6 +58,8 @@ export async function startServer(
             return directory.snapshot()
           }),
         auth.origin,
+        auth.menus,
+        auth.sendCode,
       )
     } else {
       adapter.getInstance().get('/auth/me', async () => ({ demo: true }))

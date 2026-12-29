@@ -1,13 +1,19 @@
+import { registration } from './registration/service.ts'
 import { createSites, readCookie } from './sites.ts'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { personalLogin, type SendCode } from './personal-login.ts'
+import { resolve } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z, ZodError } from 'zod'
 import { actors, type Org } from '@ideal-link/contracts/model'
 import { platformRoutes } from '@ideal-link/contracts/platform'
 import { productRoutes } from '@ideal-link/contracts/product'
 import { accountDirectory } from '../paths.ts'
-import { requestIds } from '../http/request.ts'
+import { HttpException } from '@nestjs/common'
+import type { SiteMenus } from './site-menus.ts'
+import { SiteAccess, type Site } from './iam.ts'
+import { siteGuards, requestIds } from '../http/request.ts'
 import { bindAccount } from '../access/access.module.ts'
 import { Accounts, AccountError, adminRoles, loginPattern, type Account } from './accounts.ts'
 
@@ -66,6 +72,8 @@ export async function installAccounts(
   store: Accounts,
   org: () => Promise<Org>,
   external?: string,
+  menus?: SiteMenus,
+  sendCode?: SendCode,
 ) {
   const sites = createSites(external)
   try {
@@ -86,18 +94,69 @@ export async function installAccounts(
       `${key}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 28800 : 0}${key === 'bp_local' ? '' : '; Secure'}`,
     )
   }
+  const signup = registration(store, store.tenant, external)
+  const personal = personalLogin(store, sendCode, !!signup && !sendCode)
+  const publicActions = new Set([
+    '/auth/personal',
+    '/auth/register/config',
+    '/auth/register/verify',
+    '/auth/register',
+  ])
   const files = new Map([
     ['/account', 'index.html'],
     ['/account.css', 'style.css'],
     ['/account.js', 'app.js'],
+    ['/login.js', 'login.js'],
+    ['/login.css', 'login.css'],
+    ['/landscape.svg', 'landscape.svg'],
+    ['/qr.js', createRequire(import.meta.url).resolve('qrcode-generator')],
   ])
+  if (signup) {
+    files.set('/register/', 'register/index.html')
+    files.set('/register/main.js', 'register/main.js')
+    files.set('/register/main.css', 'register/main.css')
+  }
+  const iam = process.env.BP_SITE_IAM === '1' ? new SiteAccess(store, menus) : null
+  const siteKey = (req: FastifyRequest, s: Site) => name(req) + '_' + s
+  if (iam) {
+    files.set('/iam.js', 'iam.js')
+    files.set('/iam.css', 'iam.css')
+    for (const s of ['platform', 'product'] as const) {
+      const path = '/iam/' + s
+      files.set(path, 'iam.html')
+      endpoint('POST', path, async (req, res) => {
+        const key = siteKey(req, s)
+        const result = (await iam.run(s, readCookie(req, key), req.body)) as Record<string, unknown>
+        if (
+          typeof result.token === 'string' ||
+          result.exit ||
+          (req.body as { action: string }).action === 'logout'
+        ) {
+          const value = typeof result.token === 'string' ? result.token : ''
+          res.header(
+            'Set-Cookie',
+            key +
+              '=' +
+              value +
+              '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' +
+              (value ? 28800 : 0) +
+              (key.startsWith('__Host-') ? '; Secure' : ''),
+          )
+          return { exit: !value }
+        }
+        return result
+      })
+    }
+  }
   for (const [path, file] of files) {
-    const content = await readFile(join(accountDirectory, file))
+    const content = await readFile(resolve(accountDirectory, file))
     const mime = file.endsWith('.html')
       ? 'text/html'
       : file.endsWith('.js')
         ? 'text/javascript'
-        : 'text/css'
+        : file.endsWith('.svg')
+          ? 'image/svg+xml'
+          : 'text/css'
     server.get(path, async (_req, res) => res.type(mime + '; charset=utf-8').send(content))
   }
   server.addHook('onRequest', async (req, res) => {
@@ -129,9 +188,40 @@ export async function installAccounts(
         req.headers['content-type']?.split(';')[0].trim() !== 'application/json')
     )
       return res.code(403).send({ error: '请从本站重新发起操作' })
+    if (iam) {
+      if (route.startsWith('/iam/')) {
+        if (app && route !== '/iam/' + app) return res.code(403).send({ error: '站点不匹配' })
+        return
+      }
+      if (
+        route === '/api' ||
+        route.startsWith('/api/platform/') ||
+        route.startsWith('/api/product/')
+      )
+        return
+      for (const s of ['platform', 'product'] as const) {
+        if (route === '/' + s || route === '/' + s + '/') {
+          if (app && app !== s) return res.code(403).send()
+          if ((req.query as { resources?: string }).resources !== '1')
+            return res.redirect('/iam/' + s)
+          try {
+            const session = (await iam.run(s, readCookie(req, siteKey(req, s)), {
+              action: 'session',
+            })) as { rights: string[] }
+            if (session.rights.includes('resource.view')) return
+          } catch {}
+          return res.redirect('/iam/' + s)
+        }
+      }
+      if (
+        route.endsWith('/assets/:file') &&
+        ['platform', 'product'].includes((req.params as { app: string }).app)
+      )
+        return
+    }
     if (
       (files.has(route) && req.method === 'GET') ||
-      (route === '/auth/login' && req.method === 'POST')
+      ((route === '/auth/login' || publicActions.has(route)) && req.method === 'POST')
     )
       return
     const user = await store.session(token(req))
@@ -159,6 +249,53 @@ export async function installAccounts(
   })
   server.addHook('preValidation', async (req, res) => {
     if (req.method === 'POST' && req.routeOptions.url?.startsWith('/api')) {
+      if (iam) {
+        const body = req.body as { op?: string; input?: { op?: string } }
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          return res.code(400).send({ error: 'INVALID_BODY' })
+        const url = req.routeOptions.url
+        for (const s of ['platform', 'product'] as const) {
+          const routes = s === 'platform' ? platformRoutes : productRoutes
+          const op =
+            url === '/api' ? body?.op : Object.entries(routes).find(([, path]) => path === url)?.[0]
+          if (typeof op !== 'string' || !Object.hasOwn(routes, op)) continue
+          const app = sites.identify(req)?.app
+          if ((app && app !== s) || Object.hasOwn(body, 'actor') || Object.hasOwn(body, 'postId'))
+            return res.code(403).send({ error: '无访问权限' })
+          const action = op === s + 'Catalog' ? 'view' : body.input?.op
+          if (
+            !action ||
+            !['view', 'publish', 'grant', 'revoke', 'reportAccess'].includes(action) ||
+            (action === 'view' && op !== s + 'Catalog')
+          )
+            return res.code(403).send({ error: '未登记操作' })
+          req.body = { ...body, actor: s + '-admin' }
+          siteGuards.set(req, async (execute) => {
+            try {
+              return await iam.run(
+                s,
+                readCookie(req, siteKey(req, s)),
+                { action: 'session' },
+                {
+                  right: 'resource.' + action,
+                  execute: async (user) => {
+                    bindAccount(requestIds(req), user)
+                    return execute()
+                  },
+                },
+              )
+            } catch (e) {
+              if (e instanceof AccountError) throw new HttpException(e.message, e.code)
+              throw e
+            }
+          })
+          return
+        }
+        if (url === '/api') {
+          const user = await store.session(token(req))
+          if (user) current.set(req, user)
+        }
+      }
       const user = current.get(req)
       if (!user || user.must_change) return res.code(401).send({ error: '请登录' })
       return bindOperation(req, user, res, sites.identify(req)?.app)
@@ -207,6 +344,21 @@ export async function installAccounts(
       return res.redirect('/' + target + '/')
     })
   }
+  endpoint('POST', '/auth/register/config', async () => signup?.config ?? { enabled: false })
+  function activeRegistration() {
+    if (!signup) throw new AccountError(403, '注册未开放')
+    return signup
+  }
+  endpoint('POST', '/auth/register/verify', async (req) =>
+    activeRegistration().verify(req.body, req.ip),
+  )
+  endpoint('POST', '/auth/register', async (req) => activeRegistration().register(req.body))
+  endpoint('POST', '/auth/personal', async (req, res) => {
+    const result = await personal(req.body, req.ip, token(req))
+    if (typeof result !== 'string') return result
+    cookie(req, res, result)
+    return { ok: true }
+  })
   endpoint('POST', '/auth/login', async (req, res) => {
     const input = z.strictObject({ login, password }).parse(req.body)
     cookie(req, res, await store.login(input.login, input.password))

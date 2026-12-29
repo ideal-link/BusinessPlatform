@@ -12,7 +12,12 @@ export type Account = {
   must_change: boolean
 }
 type Credentials = Account & { verifier: string }
+export type Connection = {
+  query<T>(sql: string, values?: unknown[]): Promise<{ rows: T[] }>
+  release(error?: boolean): void
+}
 type Pool = {
+  connect(): Promise<Connection>
   query<T>(sql: string, values?: unknown[]): Promise<{ rows: T[] }>
   on(event: 'error', listener: () => void): void
   end(): Promise<void>
@@ -57,11 +62,72 @@ async function matches(password: string, verifier?: string) {
 }
 
 export class Accounts {
+  private registrationAttempts = new Map<string, { count: number; until: number }>()
+  limitRegistration(ip: string, binding: string) {
+    const now = Date.now()
+    for (const [key, value] of this.registrationAttempts)
+      if (value.until <= now) this.registrationAttempts.delete(key)
+    for (const key of [ip, binding]) {
+      const record = this.registrationAttempts.get(key) ?? { count: 0, until: now + 300000 }
+      if (++record.count > (key === ip ? 60 : 5))
+        throw new AccountError(429, '验证频繁，请稍后重试')
+      this.registrationAttempts.set(key, record)
+    }
+  }
+  async issueGrant(binding: string, grant: string) {
+    await this.query('DELETE FROM bp_auth.registration_grants WHERE tenant=$1 AND expires<=now()')
+    await this.query(
+      `INSERT INTO bp_auth.registration_grants(tenant,binding,digest,expires)
+       VALUES($1,$2,$3,now()+interval '10 minutes')
+       ON CONFLICT(tenant,binding) DO UPDATE SET digest=excluded.digest,expires=excluded.expires`,
+      binding,
+      digest(grant),
+    )
+  }
+  async register(
+    login: string,
+    password: string,
+    binding: string,
+    grant: string,
+    profile: Buffer,
+    agreement: string,
+  ) {
+    const expired = () => new AccountError(410, '验证已失效，请重新验证')
+    const hash = digest(grant)
+    // Reject invalid grants before running scrypt. Recheck atomically on insert.
+    const valid = await this.query(
+      'SELECT 1 FROM bp_auth.registration_grants WHERE tenant=$1 AND binding=$2 AND digest=$3 AND expires>now()',
+      binding,
+      hash,
+    )
+    if (!valid.length) throw expired()
+    const result = await this.query(
+      `WITH consumed AS (
+         DELETE FROM bp_auth.registration_grants
+         WHERE tenant=$1 AND binding=$2 AND digest=$3 AND expires>now() RETURNING tenant
+       ), created AS (
+         INSERT INTO bp_auth.accounts(tenant,login,verifier,owner,roles,employee,must_change,phone)
+         SELECT tenant,$4::text,$5,false,'{}'::text[],NULL,false,$4::text FROM consumed RETURNING tenant,login
+       ), saved AS (
+         INSERT INTO bp_auth.registration_profiles(tenant,login,profile,key_version,agreement)
+         SELECT tenant,login,$6,'v1',$7 FROM created RETURNING tenant
+       )
+       INSERT INTO bp_auth.changes(tenant,subject,changed_by,action)
+       SELECT tenant,$2,'self','register' FROM saved RETURNING subject`,
+      binding,
+      hash,
+      login,
+      await encode(password),
+      profile,
+      agreement,
+    )
+    if (!result.length) throw expired()
+  }
   private pool: Pool
   private attempts = new Map<string, { count: number; until: number }>()
   constructor(
     connectionString: string,
-    private tenant: string,
+    readonly tenant: string,
   ) {
     this.pool = new PostgresPool({
       connectionString,
@@ -71,6 +137,30 @@ export class Accounts {
       application_name: 'bp-accounts',
     })
     this.pool.on('error', () => console.error('Account database connection lost'))
+  }
+  async transaction<T>(fn: (db: Connection, tenant: string) => Promise<T>) {
+    const db = await this.pool.connect()
+    let broken = false
+    try {
+      await db.query('BEGIN')
+      const result = await fn(db, this.tenant)
+      await db.query('COMMIT')
+      return result
+    } catch (e) {
+      try {
+        await db.query('ROLLBACK')
+      } catch {
+        broken = true
+      }
+      throw e
+    } finally {
+      db.release(broken)
+    }
+  }
+  async authenticate(db: Connection, login: string, password: string) {
+    const u = await this.verify(login, password, db)
+    if (u.must_change) throw new AccountError(403, '请先在统一账号中心修改密码')
+    return u.revision
   }
   close() {
     return this.pool.end()
@@ -112,20 +202,39 @@ export class Accounts {
       this.attempts.set(key, attempt)
     }
   }
-  private async verify(login: string, password: string) {
+  private async verify(login: string, password: string, db?: Connection) {
     this.limit(login)
-    const [user] = await this.query<Credentials>(
-      `SELECT ${fields},verifier FROM bp_auth.accounts
+    const [user] = db
+      ? (
+          await db.query<Credentials>(
+            `SELECT ${fields},verifier FROM bp_auth.accounts WHERE tenant=$1 AND login=$2`,
+            [this.tenant, login],
+          )
+        ).rows
+      : await this.query<Credentials>(
+          `SELECT ${fields},verifier FROM bp_auth.accounts
       WHERE tenant=$1 AND login=$2`,
-      login,
-    )
+          login,
+        )
     if (!(await matches(password, user?.verifier)) || !user?.enabled)
       throw new AccountError(401, '账号或密码错误，或账号已停用')
     this.attempts.delete(login)
     return user
   }
   async login(login: string, password: string) {
-    const user = await this.verify(login, password)
+    return this.issueSession(await this.verify(login, password))
+  }
+  // Only self-registered identities have verified ownership of their phone.
+  async registeredAccount(phone: string) {
+    const [user] = await this.query(
+      `SELECT ${fields} FROM bp_auth.accounts JOIN bp_auth.registration_profiles USING(tenant,login)
+       WHERE tenant=$1 AND phone=$2 AND login=$2 AND enabled AND NOT must_change AND NOT owner`,
+      phone,
+    )
+    return user
+  }
+  async issueSession(user: Account) {
+    const { login } = user
     const token = random(32)
     await this.query(
       `DELETE FROM bp_auth.sessions WHERE tenant=$1 AND
@@ -144,12 +253,15 @@ export class Accounts {
   }
   async session(token: string): Promise<Account | undefined> {
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return
+    return this.sessionByDigest(digest(token))
+  }
+  async sessionByDigest(reference: string): Promise<Account | undefined> {
     return (
       await this.query(
         `SELECT ${fields} FROM bp_auth.accounts
       JOIN bp_auth.sessions USING(tenant,login,revision)
       WHERE tenant=$1 AND digest=$2 AND expires>now() AND enabled`,
-        digest(token),
+        reference,
       )
     )[0]
   }
@@ -160,6 +272,9 @@ export class Accounts {
     if (next.length < 12 || next.length > 128 || !next.trim() || next === old)
       throw new AccountError(400, '请设置 12 至 128 位新密码，不能与原密码相同')
     await this.verify(user.login, old)
+    return this.setPassword(user, next)
+  }
+  async setPassword(user: Account, next: string) {
     await this.change(
       user.login,
       user.login,

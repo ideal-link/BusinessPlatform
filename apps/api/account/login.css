@@ -1,0 +1,335 @@
+.sign-in {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: #dbf0ff url('/landscape.svg') center bottom/cover no-repeat;
+  font:
+    14px/22px Arial,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  color: #172947;
+}
+.sign-in header {
+  background: transparent;
+  border: 0;
+}
+.sign-in header .wrap {
+  width: min(88%, 1280px);
+  min-height: 94px;
+}
+.sign-in header strong {
+  display: flex;
+  align-items: center;
+  font-size: 24px;
+  gap: 9px;
+  color: #123772;
+}
+.sign-in .sub {
+  display: none;
+}
+.sign-in .logo {
+  background: linear-gradient(145deg, #5185ff, #1955db);
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 22px;
+  margin: 0;
+}
+.sign-in main.wrap {
+  display: flex;
+  justify-content: flex-end;
+  width: min(80%, 1120px);
+  padding: 12px 0 94px;
+}
+#guest {
+  width: min(400px, 100%);
+  background: white;
+  padding: 24px 25px;
+  border-radius: 12px;
+  box-shadow:
+    0 16px 56px #2969be21,
+    0 2px 5px #2969be09;
+}
+#guest button:not(.primary) {
+  color: #204dca;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#guest button:focus-visible,
+#guest a:focus-visible {
+  outline: 2px solid #2b62f5;
+  outline-offset: 2px;
+}
+.login-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+}
+.login-heading h1 {
+  font-size: 20px;
+  line-height: 30px;
+  color: #122447;
+  letter-spacing: 0;
+}
+#guest #scanLogin {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: -10px -7px 0 0;
+  color: #3665ea;
+}
+#scanLogin svg {
+  width: 30px;
+  height: 30px;
+}
+#scanLogin span {
+  position: relative;
+  background: #edf3ff;
+  border: 1px solid #cfddff;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 22px;
+  font-weight: 600;
+}
+#scanLogin span:after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  background: inherit;
+  border-top: inherit;
+  border-right: inherit;
+  transform: rotate(45deg);
+}
+#loginModes {
+  display: flex;
+  gap: 37px;
+  margin: 18px 0;
+  border-bottom: 1px solid #e5e9f0;
+}
+#guest #loginModes a {
+  text-decoration: none;
+  position: relative;
+  padding: 2px 0 13px;
+  color: #526480;
+  font-size: 15px;
+  line-height: 22px;
+}
+#guest #loginModes a[aria-current='true'] {
+  color: #2b62f5;
+  font-weight: 600;
+}
+#loginModes [aria-current='true']:after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  border-radius: 3px;
+  background: #507bff;
+}
+#login {
+  gap: 15px;
+  margin-top: 18px;
+}
+#login label {
+  display: block;
+  color: #30405f;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+#login input:not([type='checkbox']) {
+  font: inherit;
+  padding: 0 12px;
+  width: 100%;
+  height: 44px;
+  border: 1px solid #818da1;
+  border-radius: 7px;
+}
+#login input::placeholder {
+  color: #7284a4;
+}
+#login .control {
+  display: flex;
+  align-items: center;
+  border: 1px solid #818da1;
+  border-radius: 7px;
+  height: 44px;
+  padding-left: 11px;
+  color: #7185a9;
+}
+#login .control input {
+  padding: 0 7px;
+  height: 100%;
+  border: 0;
+  outline: none;
+  flex: 1;
+  color: #172947;
+}
+#login .control:focus-within,
+#login #recoverRow input:focus {
+  border-color: #2b62f5;
+  box-shadow: 0 0 0 3px #ecf2ff;
+  outline: none;
+}
+.control svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#guest #reveal {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 100%;
+  color: inherit;
+}
+#guest #sendCode {
+  flex: none;
+  padding: 0 12px;
+  border-left: 1px solid #e5e9f0;
+  border-radius: 0;
+}
+#loginOptions {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+#loginOptions label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+#loginOptions input {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #818da1;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#loginOptions input:checked {
+  background: #2b62f5;
+  border-color: #2b62f5;
+}
+#loginOptions input:checked:after {
+  content: '';
+  display: block;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: translate(4px, 1px) rotate(45deg);
+}
+#guest #forgot {
+  padding-block: 3px;
+  margin-left: auto;
+  font-size: 13px;
+}
+#enterAccount {
+  margin-top: 7px;
+  border: 0;
+  height: 44px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: linear-gradient(105deg, #426ffa, #255bec);
+  box-shadow: 0 5px 12px #2b62f523;
+}
+#enterAccount:hover {
+  background: #204dca;
+}
+#enterAccount:active {
+  background: #173eaa;
+}
+#guest button:not(.primary):hover,
+#guest a {
+  color: #204dca;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.login-footer,
+#scanPanel {
+  text-align: center;
+  color: #526480;
+}
+.login-footer > :not([hidden]) {
+  display: inline-block;
+  margin-top: 18px;
+}
+#loginMessage {
+  margin: 12px 0 0;
+  color: #b42318;
+}
+#loginMessage.info {
+  color: #214eb8;
+}
+#loginMessage:empty {
+  display: none;
+}
+#qrCode {
+  margin-top: 12px;
+  width: min(225px, 100%);
+  image-rendering: pixelated;
+}
+#scanPanel strong {
+  display: block;
+  font-size: 24px;
+  color: #204dca;
+  margin: 0 auto 15px;
+}
+@media (max-width: 850px) {
+  .sign-in main.wrap {
+    justify-content: center;
+    width: calc(100% - 24px);
+    padding-bottom: 68px;
+  }
+  .sign-in header .wrap {
+    min-height: 70px;
+    width: min(400px, 100% - 32px);
+  }
+  .sign-in header strong {
+    font-size: 20px;
+  }
+  .sign-in .logo {
+    width: 32px;
+    height: 32px;
+    font-size: 18px;
+    border-radius: 9px;
+  }
+}
+@media (max-width: 390px) {
+  #guest {
+    padding: 22px 17px;
+  }
+  #loginOptions {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 630px) {
+  .sign-in main.wrap {
+    padding-block: 10px 20px;
+  }
+  .sign-in header .wrap {
+    min-height: 60px;
+  }
+}

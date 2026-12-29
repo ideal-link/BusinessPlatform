@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>个人用户注册 · 公务云</title>
+    <link rel="stylesheet" href="/register/main.css" />
+    <script defer src="/register/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <b
+        ><svg width="32" height="32" viewBox="0 0 32 32">
+          <rect width="32" height="32" rx="9" fill="#2055d9" />
+          <path
+            d="M6 14L16 7L26 14H21L16 11L11 14ZM10 16H13V22H10ZM19 16H22V22H19ZM7 23H25V25H7Z"
+            fill="white"
+          /></svg
+        >公务云</b
+      ><span>统一账号中心</span><small id="notice">测试环境 · 仅限虚构资料</small>
+    </header>
+    <main>
+      <aside>
+        <h2>注册说明</h2>
+        <p>手机号将作为统一账号的登录名。</p>
+        <p>本次测试不发送短信，验证码为 666666。</p>
+        <p>仅校验证件号码格式，无需上传照片。请使用虚构资料和独立测试密码。</p>
+        <svg viewBox="0 0 320 195" aria-hidden="true">
+          <defs>
+            <linearGradient id="g" x2=".3" y2="1">
+              <stop stop-color="#6396ff" />
+              <stop offset="1" stop-color="#174ecc" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="155" cy="146" rx="133" ry="30" fill="none" stroke="#b5cffc" />
+          <ellipse cx="155" cy="146" rx="101" ry="20" fill="#cee0ff" />
+          <g transform="translate(56 35) rotate(-9 90 50)">
+            <rect width="178" height="108" rx="12" fill="url(#g)" />
+            <rect x="9" y="9" width="160" height="90" rx="8" fill="#fff" opacity=".94" />
+            <circle cx="49" cy="42" r="14" fill="#8bb6ff" />
+            <path d="M24 79Q48 35 74 79" fill="#659af9" />
+            <path
+              d="M90 38H145M90 55H132M90 72H117"
+              stroke="#aacaff"
+              stroke-width="8"
+              stroke-linecap="round"
+            />
+          </g>
+          <path
+            d="M210 72L251 88Q253 137 210 157Q167 137 169 88Z"
+            fill="url(#g)"
+            stroke="white"
+            stroke-width="4"
+          />
+          <path
+            d="M191 112L205 126L230 100"
+            fill="none"
+            stroke="white"
+            stroke-width="7"
+            stroke-linecap="round"
+          />
+        </svg>
+      </aside>
+      <section>
+        <div class="top">
+          <h1>个人用户注册</h1>
+          <button id="login" class="link">已有账号？立即登录</button>
+        </div>
+        <div id="steps">
+          <span><i>1</i>填写个人信息</span>
+          <hr />
+          <span><i>2</i>填写补充信息</span>
+        </div>
+        <form id="personal">
+          <label
+            >真实姓名<input
+              id="real"
+              maxlength="10"
+              required
+              pattern=".*\S.*"
+              placeholder="测试时请使用虚构姓名"
+          /></label>
+          <label
+            >手机号码<input
+              id="phone"
+              type="tel"
+              required
+              pattern="1[3-9][0-9]{9}"
+              maxlength="11"
+              placeholder="请输入 11 位手机号"
+          /></label>
+          <label
+            >测试验证码
+            <div class="row">
+              <input
+                id="code"
+                required
+                inputmode="numeric"
+                pattern="[0-9]{6}"
+                maxlength="6"
+                placeholder="请输入 666666"
+              /></div
+          ></label>
+          <label
+            >登录密码
+            <div class="row">
+              <input
+                id="pwd"
+                required
+                aria-describedby="password-rules"
+                type="password"
+                autocomplete="new-password"
+                placeholder="请输入 6–20 个字符"
+              /><button type="button" class="link" id="show">显示</button>
+            </div></label
+          >
+          <div id="password-rules">
+            <div id="length-rule">6–20 个字符</div>
+            <div id="groups-rule">至少包含两类字符</div>
+            <div id="allowed-rule">仅限大写字母、小写字母、数字和 !@#$%^&amp;*</div>
+          </div>
+          <label
+            >确认密码<input
+              id="again"
+              required
+              type="password"
+              autocomplete="new-password"
+              placeholder="请再次输入登录密码"
+          /></label>
+          <button>下一步</button>
+        </form>
+        <form id="extra" hidden>
+          <label
+            >证件类型<select id="kind">
+              <option>居民身份证</option>
+              <option>护照</option>
+            </select></label
+          >
+          <label
+            >证件号码<input id="number" required maxlength="18" placeholder="请输入证件号码"
+          /></label>
+          <p>仅限虚构证件，无需上传照片。</p>
+          <label class="agree"
+            ><input type="checkbox" id="agree" required />我已阅读并同意<button
+              type="button"
+              class="link"
+              id="terms"
+            >
+              《用户协议与隐私政策》
+            </button></label
+          >
+          <div class="row">
+            <button type="button" class="secondary" id="prev">上一步</button><button>注册</button>
+          </div>
+        </form>
+        <div id="result" hidden>
+          <strong>✓</strong>
+          <h2></h2>
+          <p></p>
+          <button id="enter">立即登录</button>
+        </div>
+        <div id="error" role="alert"></div>
+      </section>
+    </main>
+    <dialog>
+      <h2>测试用户协议与隐私政策（test-v1）</h2>
+      <p>
+        仅供验证注册和登录。请使用虚构资料和独立测试密码。测试库保存手机号、密码摘要、加密姓名及证件信息、协议版本与同意时间，随测试库销毁。测试不验证手机归属或真实身份。
+      </p>
+      <form method="dialog"><button>我知道了</button></form>
+    </dialog>
+  </body>
+</html>

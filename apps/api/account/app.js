@@ -9,13 +9,18 @@ let directory, editing, resetting
 const text = (id, value) => {
   el(id).textContent = value
 }
-const notice = (message) => text('notice', message)
+const notice = (message) => {
+  el('loginMessage').classList.remove('info')
+  text(el('guest').hidden ? 'notice' : 'loginMessage', message)
+}
 const show = (id) => {
   el(id).hidden = false
 }
 function changed() {
-  localStorage.setItem('bp-account-change', crypto.randomUUID())
-  location.replace('/account' + location.search)
+  try {
+    localStorage.setItem('bp-account-change', crypto.randomUUID())
+  } catch {}
+  location.reload()
 }
 window.addEventListener('storage', (e) => {
   if (e.key === 'bp-account-change') location.reload()
@@ -75,8 +80,13 @@ function portal(url, title) {
 async function openAccount() {
   const me = await request('me')
   if (!me) {
+    initLogin()
     show('guest')
-    el('login').elements.login.focus()
+    request('register/config', {})
+      .then((config) => {
+        if (config.enabled && !scanKey()) show('signupLink')
+      })
+      .catch(() => {})
     return
   }
   if (me.demo) {
@@ -89,6 +99,10 @@ async function openAccount() {
   if (me.mustChange) {
     el('security').open = true
     el('security').querySelector('summary').textContent = '首次登录，请修改临时密码'
+    return
+  }
+  if (scanKey()) {
+    initApproval()
     return
   }
   if (me.origins) {
@@ -214,10 +228,6 @@ action('user', (form) =>
 action('confirmReset', () =>
   save({ action: 'reset', login: resetting.login, revision: resetting.revision }),
 )
-action('login', async (form) => {
-  await request('login', Object.fromEntries(form))
-  changed()
-})
 action('logout', async () => {
   await request('logout', {})
   changed()
