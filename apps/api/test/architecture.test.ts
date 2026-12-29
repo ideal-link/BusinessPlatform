@@ -72,6 +72,7 @@ test('工作台使用替代适配器，两个请求独立绑定身份，无须�
         paymentTotals: unused,
         combine: unused,
         queryRows: unused,
+        moduleHistory: unused,
         recordFact: unused,
         listOperations: unused,
         unitHistory: unused,

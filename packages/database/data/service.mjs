@@ -6,6 +6,7 @@ import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { definitions as referenceModels } from '../phase2/reference.mjs';
 import { openModels } from './schema/store.mjs';
+import { moduleHistory } from './schema/history.mjs';
 import { reporting } from './reporting.mjs';
 import { openEngine, attachOvertime } from '../business.mjs';
 import { catalog, compileObjects, STAFF, DOC, EVENT, AUDIT, RELEASE } from './catalog.mjs';
@@ -295,6 +296,7 @@ async function start(
         session,
         clock,
         (userId) => org.activePosts({ userId, tenant }),
+        digest,
       );
   } catch (error) {
     await db.destroy();
@@ -587,6 +589,9 @@ async function start(
             const values = structuredClone(input);
             return serialize(() => runModel(actor, owner, model, operation, values));
           },
+          moduleHistory: queued((actor, query) =>
+            moduleHistory(db.getDriverForObject(POLICY).getKnex(), session(actor), tenant, query),
+          ),
           resourceCatalog: queued((scope) => resources.catalog(scope, org.policy)),
           resourceExecute: queued(async (scope, cmd, request) => {
             const result = await transaction(async (tx) => {

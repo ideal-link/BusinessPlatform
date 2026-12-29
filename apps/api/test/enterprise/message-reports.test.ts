@@ -139,8 +139,21 @@ test('消息中心按三层授权组合投递、发送、阅读，调岗后按�
   assert.equal(detail.rows.rows[0].$policy, 2)
   const delivery = await report({ arrayId: delivered, include: [], details: true }, 'liu/hr')
   assert.equal(delivery.rows.rows.find((r) => r.$event === first.id)?.$postName, '材料员')
+  const trace = { arrayId: delivered, include: [], details: true, historyId: first.id }
+  await assert.rejects(report(trace), /DETAIL_FORBIDDEN/)
+  await assert.rejects(report({ ...trace, details: false }, 'liu/hr'), /DETAIL_FORBIDDEN/)
+  await assert.rejects(report({ ...trace, offset: 15 }, 'liu/hr'), /RECORD_NOT_FOUND/)
+  const history = (await report(trace, 'liu/hr')).history!
+  assert.deepEqual(
+    history.rows.map((e) => [e.action, e.operator, e.changes.acknowledged.after]),
+    [
+      ['create', null, 0],
+      ['update', null, 1],
+    ],
+  )
+  assert.deepEqual(Object.keys(history.rows[1].changes), ['acknowledged'])
   assert.doesNotMatch(
-    JSON.stringify([detail, delivery, data]),
+    JSON.stringify([detail, delivery, data, history]),
     /保密标题|私人正文|林晓|request_id|recipient_name/,
   )
   t.diagnostic(JSON.stringify(dept))
@@ -169,6 +182,7 @@ test('消息中心按三层授权组合投递、发送、阅读，调岗后按�
   await grant('platform', { access: 'none', minimum: 1 })
   await assert.rejects(report(), /ARRAY_FORBIDDEN/)
   await assert.rejects(report({ details: true }, 'liu/hr'), /ARRAY_FORBIDDEN/)
+  await assert.rejects(report(trace, 'liu/hr'), /ARRAY_FORBIDDEN/)
   assert.equal(
     (await run<{ rows: object[] }>('lin/cashier', 'messageList', { box: 'inbox' })).rows.length,
     2,

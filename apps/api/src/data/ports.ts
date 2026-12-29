@@ -39,6 +39,7 @@ export interface PostData
     | 'unitHistory'
     | 'listOperations'
     | 'queryRows'
+    | 'moduleHistory'
     | 'combine'
   > {
   readonly actor: Actor

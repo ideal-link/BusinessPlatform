@@ -79,6 +79,7 @@ export async function openDatabase({
             update: (id, where, values) => call('update', { id, where, values }),
           });
         },
+        moduleHistory: (query) => layer.moduleHistory(actor, query),
         directory: () => layer.directory(actor),
         unitHistory: (arrayId, key, beforePolicy) =>
           layer.unitHistory(actor, arrayId, key, beforePolicy),
