@@ -39,6 +39,8 @@ export abstract class RecordsPort {
 export interface ReportInput {
   include?: string[]
   details?: boolean
+  historyId?: string
+  historyOffset?: number
   page?: number
   arrayId: string
   where?: Source['where']

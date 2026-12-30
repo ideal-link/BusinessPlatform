@@ -5,35 +5,165 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>账号中心 · 公务云</title>
     <link rel="stylesheet" href="/account.css" />
-    <script defer src="/account.js"></script>
+    <link rel="stylesheet" href="/login.css?v=2" />
+    <script defer src="/account-request.js"></script>
+    <script defer src="/qr.js"></script>
+    <script defer src="/login.js?v=3"></script>
+    <script defer src="/account.js?v=3"></script>
   </head>
   <body>
     <header>
       <div class="wrap bar">
         <strong><span class="logo">云</span> 公务云</strong> <span class="sub">统一账号中心</span>
         <div class="space"></div>
-        <span id="who"></span><button hidden id="logout">退出全部平台</button>
+        <span id="who"></span><button hidden id="logout">退出账号中心</button>
       </div>
     </header>
     <main class="wrap">
-      <section id="guest" class="panel narrow" hidden>
-        <h1>登录公务云</h1>
-        <p>使用同一个账号访问共效社、公务侯和企业工作台。</p>
-        <form id="login">
-          <label
-            >账号<input name="login" autocomplete="username" required maxlength="48" autofocus
-          /></label>
-          <label
-            >密码<input
-              name="password"
-              autocomplete="current-password"
-              required
+      <section id="guest" hidden aria-labelledby="welcome">
+        <div class="login-heading">
+          <h1 id="welcome">欢迎登录</h1>
+          <button id="scanLogin" type="button">
+            <span>扫码登录</span>
+            <svg aria-hidden="true" viewBox="0 0 30 30" fill="currentColor">
+              <path
+                fill-rule="evenodd"
+                d="M0 0h12v12H0zm2 2v8h8V2zm2 2h4v4H4zM18 0h12v12H18zm2 2v8h8V2zm2 2h4v4h-4zM0 18h12v12H0zm2 2v8h8v-8zm2 2h4v4H4z"
+              />
+              <path
+                d="M14 0h2v6h-2zM0 14h7v2H0zm9 0h5V9h2v7H9zm9 0h6v2h-6zm8 0h4v2h-4zm-12 4h8v6h-3v-3h-3v5h-2zm10 0h6v6h-3v-3h-3zM14 28h3v2h-3zm5-2h4v4h-4zm6 1h5v3h-5z"
+              />
+            </svg>
+          </button>
+        </div>
+        <div id="loginModes" role="group" aria-label="登录方式">
+          <a id="byPassword" href="?mode=password" aria-current="true">密码登录</a>
+          <a id="byCode" href="?mode=code" aria-current="false">验证码登录</a>
+        </div>
+        <form id="login" method="post">
+          <div>
+            <label for="identity">手机号</label>
+            <div class="control">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="5" y="2" width="14" height="20" rx="2" />
+                <path d="M10 18h4" />
+              </svg>
+              <input
+                id="identity"
+                name="login"
+                placeholder="请输入手机号"
+                autocomplete="username"
+                required
+                maxlength="48"
+              />
+            </div>
+          </div>
+          <div id="passwordRow">
+            <label for="pass">密码</label>
+            <div class="control">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="10" width="18" height="12" rx="2" />
+                <path d="M6 10V7a6 6 0 0 1 12 0v3M12 15v2" />
+              </svg>
+              <input
+                id="pass"
+                name="password"
+                placeholder="请输入密码"
+                autocomplete="current-password"
+                required
+                type="password"
+                maxlength="128"
+              />
+              <button type="button" id="reveal" aria-label="显示密码" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M1 12Q12 -3 23 12Q12 27 1 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                  <path id="slash" d="M2 3L22 21" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div id="codeRow" hidden>
+            <label for="smsCode">验证码</label>
+            <div class="control">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 4h18v13H10l-5 4v-4H3zM7 9h10M7 13h5" />
+              </svg>
+              <input
+                id="smsCode"
+                placeholder="请输入验证码"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                required
+                maxlength="6"
+                pattern="[0-9]{6}"
+                disabled
+              />
+              <button id="sendCode" type="button">获取验证码</button>
+            </div>
+          </div>
+          <div id="recoverRow" hidden>
+            <label for="newPass">新密码</label>
+            <input
+              id="newPass"
               type="password"
-              maxlength="128"
-          /></label>
-          <button class="primary">登录</button>
+              autocomplete="new-password"
+              required
+              disabled
+              placeholder="请输入新密码"
+            />
+            <p>6–20 个字符，仅限大写字母、小写字母、数字和 !@#$%^&amp;*，至少包含两类。</p>
+            <label for="againPass">确认密码</label>
+            <input
+              id="againPass"
+              type="password"
+              autocomplete="new-password"
+              required
+              disabled
+              placeholder="请再次输入新密码"
+            />
+          </div>
+          <div id="loginOptions">
+            <label><input type="checkbox" id="rememberId" />记住账号</label>
+            <label id="rememberBox"><input type="checkbox" id="rememberPass" />记住密码</label>
+            <a id="forgot" href="?mode=recover">忘记密码？</a>
+          </div>
+          <button id="enterAccount" class="primary">登录</button>
         </form>
-        <p>首次登录请使用管理员提供的临时密码。</p>
+        <div id="scanPanel" hidden>
+          <canvas id="qrCode" aria-label="登录二维码"></canvas>
+          <p>用手机浏览器扫码，输入下方数字并确认登录</p>
+          <strong id="digits"></strong>
+          <button id="refreshScan">刷新二维码</button>
+        </div>
+        <p id="loginMessage" role="status"></p>
+        <div class="login-footer">
+          <a id="backToLogin" href="?mode=password" hidden>返回密码登录</a>
+          <button type="button" id="retrySignup" hidden>注册入口加载失败，点击重试</button>
+          <span id="signupLink" hidden
+            >还没有账号？ <a id="register" href="/register/">立即注册</a></span
+          >
+        </div>
+      </section>
+      <section class="panel narrow" id="approvePanel" hidden>
+        <h1>确认其他设备登录</h1>
+        <p>
+          确认后，该设备将登录你的公务云账号。仅在本人发起登录的设备上操作，切勿输入别人提供的数字。
+        </p>
+        <form id="approveLogin" method="post">
+          <label
+            >电脑上显示的四位数字<input
+              name="digits"
+              inputmode="numeric"
+              pattern="[0-9]{4}"
+              maxlength="4"
+              required
+              autocomplete="off"
+          /></label>
+          <button class="primary">确认登录</button>
+          <a href="/account">取消</a>
+        </form>
+        <p id="approved" role="status"></p>
       </section>
       <div id="home" hidden>
         <h1>我的应用</h1>
@@ -82,7 +212,10 @@
         <p>管理权限按入口授予。企业业务权限来自绑定人员的有效任职、数组授权和数元权限。</p>
         <div id="users"></div>
       </section>
-      <p id="notice" role="status"></p>
+      <div id="accountStatus">
+        <p id="notice" role="status"></p>
+        <button id="retryAccount" hidden>重新验证</button>
+      </div>
     </main>
     <dialog id="editor">
       <form id="user">

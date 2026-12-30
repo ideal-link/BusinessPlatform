@@ -29,6 +29,70 @@ function Pager({
     </div>
   )
 }
+function ChangeLog({
+  current,
+  history,
+  offset,
+  set,
+}: {
+  current: Entry
+  history: NonNullable<Report['history']>
+  offset: number
+  set: (offset: number) => void
+}) {
+  return (
+    <>
+      <div className="row tools spread">
+        <h3>数元变更记录</h3>
+        <span className="mod-note">仅列出已发布数元的变化，按发生顺序排列。</span>
+      </div>
+      {history.rows.length ? (
+        <div className="mod-scroll">
+          <table aria-label="数元变更记录">
+            <thead>
+              <tr>
+                <th>操作</th>
+                <th>时间</th>
+                <th>经办人 · 当时岗位</th>
+                <th>数元</th>
+                <th>原值</th>
+                <th>新值</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.rows.flatMap((event) =>
+                Object.entries(event.changes).map(([key, change]) => {
+                  const unit = current.fields[key]
+                  const display = (v: typeof change.after) =>
+                    v === null ? '—' : (unit.labels?.[String(v)] ?? v)
+                  const actor = event.operator
+                  return (
+                    <tr key={event.eventId + '/' + key}>
+                      <td>
+                        {event.action === 'create' ? '登记' : change.initial ? '首次记录' : '修改'}
+                      </td>
+                      <td>{new Date(event.at).toLocaleString('zh-CN')}</td>
+                      <td>{actor ? actor.user.name + ' · ' + actor.post.name : '身份受限'}</td>
+                      <td>
+                        {unit.label}
+                        {unit.unit ? '（' + unit.unit + '）' : ''}
+                      </td>
+                      <td>{display(change.before)}</td>
+                      <td>{display(change.after)}</td>
+                    </tr>
+                  )
+                }),
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty text="暂无可追溯记录。启用追溯前的操作不会自动补录。" />
+      )}
+      <Pager next={history.next} offset={offset} set={set} size={10} />
+    </>
+  )
+}
 export function ModuleReport({
   current,
   arrays,
@@ -51,6 +115,7 @@ export function ModuleReport({
     [offset, detailPage] = useState(0)
   const [details, toggle] = useState(false),
     [revision, reload] = useState(0)
+  const [trace, track] = useState<{ id: string; offset: number }>()
   const [result, set] = useState<Report>(),
     [failed, fail] = useState(false)
   const enums = Object.keys(current.fields).filter((k) =>
@@ -79,6 +144,7 @@ export function ModuleReport({
     page,
     details,
     offset,
+    ...(details && trace && { historyId: trace.id, historyOffset: trace.offset }),
   })
   const invalid = !!(start && end && start > end)
   useEffect(() => {
@@ -100,6 +166,7 @@ export function ModuleReport({
   function reset() {
     go(0)
     detailPage(0)
+    track(undefined)
   }
   const columns: Column[] = []
   sources.forEach((s, i) => {
@@ -332,6 +399,7 @@ export function ModuleReport({
               <h2>{current.label} · 受限明细</h2>
               <button
                 onClick={() => {
+                  track(undefined)
                   toggle(!details)
                   detailPage(0)
                 }}
@@ -345,6 +413,7 @@ export function ModuleReport({
                   <table aria-label="受限明细">
                     <thead>
                       <tr>
+                        <th>操作</th>
                         <th>发生时间</th>
                         <th>当时部门</th>
                         <th>当时岗位</th>
@@ -358,6 +427,20 @@ export function ModuleReport({
                     <tbody>
                       {result.rows.rows.map((r, i) => (
                         <tr key={i}>
+                          <td>
+                            <button
+                              aria-expanded={trace?.id === r.$event}
+                              onClick={() =>
+                                track(
+                                  trace?.id === r.$event
+                                    ? undefined
+                                    : { id: String(r.$event), offset: 0 },
+                                )
+                              }
+                            >
+                              {trace?.id === r.$event ? '收起变更' : '追溯变更'}
+                            </button>
+                          </td>
                           <td>{new Date(String(r.$at)).toLocaleString('zh-CN')}</td>
                           <td>{r.$departmentName ?? '未知'}</td>
                           <td>{r.$postName ?? r.$ownerPost ?? '未知'}</td>
@@ -377,7 +460,23 @@ export function ModuleReport({
                     </tbody>
                   </table>
                 </div>
-                <Pager next={result.rows.next} offset={offset} set={detailPage} size={15} />
+                <Pager
+                  next={result.rows.next}
+                  offset={offset}
+                  set={(n) => {
+                    track(undefined)
+                    detailPage(n)
+                  }}
+                  size={15}
+                />
+                {trace && result.history && (
+                  <ChangeLog
+                    current={current}
+                    history={result.history}
+                    offset={trace.offset}
+                    set={(n) => track({ ...trace, offset: n })}
+                  />
+                )}
               </>
             )}
           </section>

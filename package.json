@@ -30,11 +30,14 @@
     "db:generate": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js generate",
     "db:migrate": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js migrate",
     "db:status": "pnpm run build:server && node apps/api/build/src/data/schema-cli.js status",
-    "test:postgres": "pnpm run build && node packages/database/integration/postgres.mjs",
-    "test:ui:postgres": "pnpm run build && node packages/database/integration/postgres.mjs --ui"
+    "test:postgres": "pnpm run build && node packages/database/integration/postgres.mjs && node test/site-postgres.mjs",
+    "test:ui:postgres": "pnpm run build && node packages/database/integration/postgres.mjs --ui && node test/site-postgres.mjs --ui"
   },
   "devDependencies": {
     "playwright-core": "1.53.2",
     "turbo": "2.11.17"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4"
   }
 }

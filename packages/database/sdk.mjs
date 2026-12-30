@@ -78,6 +78,7 @@ export async function openDatabase({
         transaction(owner, work) {
           return layer.modelTransaction(actor, owner, work);
         },
+        moduleHistory: (query) => layer.moduleHistory(actor, query),
         directory: () => layer.directory(actor),
         unitHistory: (arrayId, key, beforePolicy) =>
           layer.unitHistory(actor, arrayId, key, beforePolicy),

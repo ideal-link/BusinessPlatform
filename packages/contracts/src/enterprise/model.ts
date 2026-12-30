@@ -48,6 +48,7 @@ export type View = {
 }
 export type Preview = Awaited<ReturnType<Database['previewOrganization']>>
 export type Report = {
+  history?: Awaited<ReturnType<Client['moduleHistory']>>
   rows: Awaited<ReturnType<Client['queryRows']>>
   totals: Awaited<ReturnType<Client['combine']>>
 }

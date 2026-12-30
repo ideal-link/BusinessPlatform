@@ -79,12 +79,13 @@ function source(access, plan, tenant, pg, detail = false) {
   if (module) {
     const binding = access.reports.get(ids[0]);
     assert.ok(binding, 'ARRAY_FORBIDDEN');
-    assert.equal(plan.grain, 'current', 'INVALID_GRAIN');
+    assert.ok(plan.grain === 'current' || plan.grain === 'original', 'INVALID_GRAIN');
     ({ table, field, spec, params, filters, order, having } = projection(
       binding,
       tenant,
       pg,
       detail,
+      plan.grain === 'original',
     ));
   } else if (isBase) {
     const base = access.baseArrays().find((a) => 'base:' + a.key === ids[0]);

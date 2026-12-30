@@ -205,7 +205,13 @@ small {
 .alert {
   color: #ac3025;
 }
-#notice:not(:empty) {
+#accountStatus:has(#retryAccount:not([hidden])) {
+  text-align: center;
+  padding: 28px 16px;
+  background: white;
+  border-radius: 10px;
+}
+#accountStatus:has(#retryAccount[hidden]) #notice:not(:empty) {
   position: fixed;
   bottom: 16px;
   left: 50%;

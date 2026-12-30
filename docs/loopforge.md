@@ -80,9 +80,9 @@ LoopForge 支持目录和指定的根配置文件。嵌套的单个源码文件�
 
 ### 企业业务可以独立升级模块表
 
-[消息中心](module-data.md)在 `apps/api/src/modules/enterprise/messages/schemas` 声明私有表。在相同目录追加迁移版本，并修改该功能的读写逻辑。接口契约、页面和 [API 升级测试](../apps/api/test/enterprise/messages.test.ts)都归 `enterprise`。无需新增 LoopForge 模块或授予 `core`、`sdk` 写权限。跨端浏览器回归脚本仍由 `tests` 维护。
+[消息中心](module-data.md)在 `apps/api/src/modules/enterprise/messages/schemas` 声明混合模型。在相同目录追加迁移版本，并修改该功能的读写逻辑。接口契约、页面和 [API 升级测试](../apps/api/test/enterprise/messages.test.ts)都归 `enterprise`。无需新增 LoopForge 模块或授予 `core`、`sdk` 写权限。跨端浏览器回归脚本仍由 `tests` 维护。
 
-需要经营取数时，仍在本模块的模型中声明映射。参照[消息中心 V3](message-reports.md)选择允许对外统计的数元并补充测试。通用的组织信息采集、查询和鉴权由 `sdk` 维护，三端共用的授权控件由公共能力项目维护。
+需要经营取数时，仍在本模块的模型中声明映射。参照[消息中心 V3](message-reports.md)选择允许对外统计的数元并补充测试。经营模型新增、改名时检查全部列的用途。参照[库存领用](inventory-history.md)验证漏映射会被拦截，改值后能按原岗位和修改人回查。通用的组织信息采集、变更记录、查询和鉴权由 `sdk` 维护，三端共用的授权控件由公共能力项目维护。
 
 业务开发先运行 `pnpm run db:check`，针对独立验证库运行 `pnpm run db:diff`，提交模型版本、业务代码和验证用例。生产迁移由发布人员按租户执行。需要新增字段类型或迁移能力时，在数据平台项目维护 SDK。发现规则和 NestJS 注入由公共能力项目维护。
 

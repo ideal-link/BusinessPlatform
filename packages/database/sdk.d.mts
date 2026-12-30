@@ -179,7 +179,7 @@ export type Source = (
   | { arrayId: string; arrayIds?: never }
   | { arrayIds: string[]; arrayId?: never }
 ) & {
-  grain: 'actions' | 'current';
+  grain: 'actions' | 'current' | 'original';
   where?: Filter[];
 };
 type Measure = { op: 'count'; field?: string } | { op: 'sum' | 'min' | 'max'; field: string };
@@ -209,8 +209,22 @@ export type Query = Pagination &
       string
     >
   > & { ownerPath?: string[]; operatorPath?: string[] };
+export type ModuleHistoryQuery = Pagination & { arrayId: string; recordId: string };
+export type ModuleAction = {
+  eventId: string;
+  version: number;
+  action: 'create' | 'update';
+  at: string;
+  modelVersion: number;
+  operator: { company: Ref; department: Ref; post: Ref; user: Ref; policy: number } | null;
+  changes: Record<
+    string,
+    { before: string | number | null; after: string | number | null; initial: boolean }
+  >;
+};
 export interface Client {
   transaction<T>(owner: string, work: TransactionWork<T>): Promise<T>;
+  moduleHistory(query: ModuleHistoryQuery): Promise<Page<ModuleAction>>;
   model(owner: string, model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
   directory(): {
     company: Ref;

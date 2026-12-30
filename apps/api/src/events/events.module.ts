@@ -5,10 +5,30 @@ import type {
   DynamicModule,
   OnApplicationBootstrap,
 } from '@nestjs/common'
-import type { EventHandler, EventQuery, EventSource } from '@ideal-link/database'
+import type { PlatformEvent, EventHandler, EventQuery, EventSource } from '@ideal-link/database'
 import type { AdminContext } from '../access/access.module.ts'
 import { DataAdapter, type PlatformOptions } from '../data/ports.ts'
 import { EventsPort } from '../core/ports.ts'
+
+export type EventOptions = PlatformOptions & {
+  legacyAccountId?: (login: string) => Promise<string | undefined>
+}
+
+const LEGACY_ACCOUNT = Symbol('LEGACY_ACCOUNT')
+
+// Preserve historical records and trace IDs. Translate pre-UUID admin names
+// at both public boundaries, never deriving actors from current appointments.
+export async function publicEvent(
+  event: PlatformEvent,
+  resolve?: EventOptions['legacyAccountId'],
+): Promise<PlatformEvent> {
+  const ctx = event.context
+  if (!('adminId' in ctx) || !ctx.adminId.startsWith('account:')) return event
+  const id = ctx.adminId.slice('account:'.length)
+  if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return event
+  const mapped = await resolve?.(id)
+  return { ...event, context: { ...ctx, adminId: 'account:' + (mapped ?? 'unresolved') } }
+}
 
 const SUBSCRIBERS = Symbol('SUBSCRIBERS')
 
@@ -68,11 +88,15 @@ class PlatformEvents implements EventsPort, OnApplicationBootstrap, BeforeApplic
   private workers: Subscription[] = []
   constructor(
     private readonly data: DataAdapter,
+    @Inject(LEGACY_ACCOUNT) private readonly resolve: EventOptions['legacyAccountId'],
     @Inject(SUBSCRIBERS) private readonly subscribers: Record<string, EventHandler>,
   ) {}
   onApplicationBootstrap() {
     this.workers = Object.entries(this.subscribers).map(
-      ([name, fn]) => new Subscription(this.data.events, name, fn),
+      ([name, fn]) =>
+        new Subscription(this.data.events, name, async (event) =>
+          fn(await publicEvent(event, this.resolve)),
+        ),
     )
     this.notify()
   }
@@ -80,7 +104,13 @@ class PlatformEvents implements EventsPort, OnApplicationBootstrap, BeforeApplic
     for (const worker of this.workers) worker.notify()
   }
   history({ log }: AdminContext, input?: EventQuery) {
-    return log.sdk('events.read', input ?? {}, () => this.data.events.read(input))
+    return log.sdk('events.read', input ?? {}, async () => {
+      const page = await this.data.events.read(input)
+      return {
+        ...page,
+        rows: await Promise.all(page.rows.map((event) => publicEvent(event, this.resolve))),
+      }
+    })
   }
   async beforeApplicationShutdown() {
     await Promise.all(this.workers.map((worker) => worker.stop()))
@@ -89,7 +119,7 @@ class PlatformEvents implements EventsPort, OnApplicationBootstrap, BeforeApplic
 
 @Module({})
 export class EventsModule {
-  static register(options: PlatformOptions): DynamicModule {
+  static register(options: EventOptions): DynamicModule {
     for (const [name, handler] of Object.entries(options.subscribers ?? {})) {
       assert(
         /^[a-zA-Z0-9_.:-]{1,96}$/.test(name) && typeof handler === 'function',
@@ -100,6 +130,7 @@ export class EventsModule {
       module: EventsModule,
       global: true,
       providers: [
+        { provide: LEGACY_ACCOUNT, useValue: options.legacyAccountId ?? (async () => undefined) },
         { provide: SUBSCRIBERS, useValue: options.subscribers ?? {} },
         { provide: EventsPort, useClass: PlatformEvents },
       ],

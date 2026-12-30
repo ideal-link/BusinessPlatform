@@ -13,8 +13,9 @@ import {
 import type { Trace } from '@ideal-link/contracts/model'
 
 const subjects = new WeakMap<RequestIds, string>()
-export function bindAccount(ids: RequestIds, login: string) {
-  subjects.set(ids, 'account:' + login)
+export function bindAccount(ids: RequestIds, userId: string) {
+  assert(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId), 'INVALID_ACCOUNT_ID')
+  subjects.set(ids, 'account:' + userId)
 }
 export function createRequestIds(): RequestIds {
   return Object.freeze({ requestId: randomUUID(), traceId: randomUUID() })

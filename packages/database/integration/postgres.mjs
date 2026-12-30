@@ -34,7 +34,14 @@ try {
   } else {
     run(['--test', 'packages/database/integration/storage.test.mjs']);
     run(['--test', 'packages/database/test/provisioning.test.mjs'], { BP_PROVISION_PG: '1' });
-    run(['--test', 'packages/database/test/schema.test.mjs'], { BP_SCHEMA_PG_URL: url });
+    run(
+      [
+        '--test',
+        'packages/database/test/schema.test.mjs',
+        'packages/database/test/inventory.test.mjs',
+      ],
+      { BP_SCHEMA_PG_URL: url },
+    );
     const dir = 'apps/api/build/test/enterprise/';
     const features = readdirSync(root + dir)
       .filter((f) => f.endsWith('.test.js'))
