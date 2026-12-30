@@ -10,6 +10,8 @@ import type {
   OrganizationCommand,
   PostPrincipal,
   RequestContext,
+  TenantGrant,
+  TenantRegistry,
 } from '@ideal-link/database'
 import type { Actor, Org, Preview, View } from '@ideal-link/contracts/model'
 
@@ -52,6 +54,11 @@ export interface ResourceData {
   execute(command: ResourceCommand): Promise<number>
 }
 export abstract class DataAdapter {
+  transaction?<T>(
+    client: PostData,
+    owner: string,
+    work: import('@ideal-link/database').TransactionWork<T>,
+  ): Promise<T>
   repository?(
     client: PostData,
     owner: string,
@@ -71,7 +78,17 @@ export interface PostgresOptions {
   tenant?: string
   seedDemo?: boolean
 }
+// The host resolves the current authenticated principal for every attempt.
+// Never accept an account or a creation grant supplied by the feature.
+export interface AccountTransactions {
+  registry: TenantRegistry
+  authorize(
+    owner: string,
+    requestId: string,
+  ): Promise<{ accountId: string; tenantGrant?: TenantGrant }>
+}
 export interface PlatformOptions {
+  accountTransactions?: AccountTransactions
   postgres?: PostgresOptions
   adapter?: DataAdapter
   subscribers?: Readonly<Record<string, EventHandler>>

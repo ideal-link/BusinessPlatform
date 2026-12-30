@@ -134,7 +134,7 @@ function validateClassification(policy, fields, reporting) {
   );
 }
 
-function compile(owner, model) {
+export function ownerParts(owner) {
   const parts = typeof owner === 'string' ? owner.split('.') : [];
   assert.ok(
     parts.length === 2 &&
@@ -142,6 +142,11 @@ function compile(owner, model) {
       code(parts[1]),
     'INVALID_MODEL_OWNER',
   );
+  return parts;
+}
+
+function compile(owner, model) {
+  const parts = ownerParts(owner);
   assert.ok(
     only(model, ['name', 'versions', 'classification']) &&
       code(model.name) &&

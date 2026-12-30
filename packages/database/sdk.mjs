@@ -1,5 +1,6 @@
 // The server opens one tenant handle. Request handlers receive only a post-bound
 // client. The layer resolves membership and grants again on every operation.
+import { repository } from './data/schema/store.mjs';
 import { bindContext, subscriptionHost } from './data/operations/events.mjs';
 import { schemas as baseSchemas } from './data/operations/base-arrays.mjs';
 import assert from 'node:assert/strict';
@@ -72,12 +73,10 @@ export async function openDatabase({
       layer.directory(actor);
       return Object.freeze({
         model(owner, model) {
-          const call = (op, input) => layer.modelOperation(actor, owner, model, op, input);
-          return Object.freeze({
-            create: (values) => call('create', { values }),
-            list: (where, page) => call('list', { where, page }),
-            update: (id, where, values) => call('update', { id, where, values }),
-          });
+          return repository((op, input) => layer.modelOperation(actor, owner, model, op, input));
+        },
+        transaction(owner, work) {
+          return layer.modelTransaction(actor, owner, work);
         },
         moduleHistory: (query) => layer.moduleHistory(actor, query),
         directory: () => layer.directory(actor),
@@ -112,3 +111,4 @@ export async function openDatabase({
     ...subscriptionHost(layer),
   });
 }
+export { openTenantRegistry } from './data/provisioning/registry.mjs';

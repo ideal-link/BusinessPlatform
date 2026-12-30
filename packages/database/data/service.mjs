@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { definitions as referenceModels } from '../phase2/reference.mjs';
+import { outsideTransaction } from './schema/transaction.mjs';
 import { openModels } from './schema/store.mjs';
 import { moduleHistory } from './schema/history.mjs';
 import { reporting } from './reporting.mjs';
@@ -37,7 +38,14 @@ const keep = (definition, row) =>
   Object.fromEntries(Object.keys(definition.fields).map((k) => [k, row[k] ?? null]));
 
 const openFiles = new Set();
+export function reserveSqlite(file) {
+  assert.ok(!openFiles.has(file), 'ALREADY_OPEN');
+  openFiles.add(file);
+  return () => openFiles.delete(file);
+}
+
 export async function openDataLayer({
+  bootstrapDriver,
   directory,
   postgresUrl,
   requireExisting = false,
@@ -52,16 +60,15 @@ export async function openDataLayer({
 }) {
   assert.ok(typeof tenant === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(tenant), 'INVALID_TENANT');
   // SQLite needs an in-process file guard. PostgreSQL takes its lock on the server.
-  let file;
+  let file, release;
   if (postgresUrl === undefined) {
     await mkdir(directory, { recursive: true });
     file = join(await realpath(directory), tenant + '.sqlite');
-    assert.ok(!openFiles.has(file), 'ALREADY_OPEN');
-    openFiles.add(file);
+    release = reserveSqlite(file);
   }
   try {
     const service = await start(
-      file ?? { postgresUrl, tenant },
+      file ?? { postgresUrl, tenant, bootstrapDriver },
       tenant,
       extra,
       clock,
@@ -82,10 +89,10 @@ export async function openDataLayer({
         return fn(...args);
       };
     }
-    api.close = () => (closing ??= service.close().finally(() => openFiles.delete(file)));
+    api.close = () => (closing ??= service.close().finally(release));
     return api;
   } catch (err) {
-    openFiles.delete(file);
+    release?.();
     throw err;
   }
 }
@@ -112,6 +119,7 @@ async function start(
   // One writer per tenant. PostgreSQL additionally enforces this across processes.
   let queue = Promise.resolve();
   function serialize(fn) {
+    outsideTransaction();
     const task = queue.then(fn);
     queue = task.catch(() => {});
     return task;
@@ -587,7 +595,11 @@ async function start(
           modelOperation(actor, owner, model, operation, input) {
             assert.ok(runModel, 'MODELS_DISABLED');
             const values = structuredClone(input);
-            return serialize(() => runModel(actor, owner, model, operation, values));
+            return serialize(() => runModel.operation(actor, owner, model, operation, values));
+          },
+          modelTransaction(actor, owner, work) {
+            assert.ok(runModel, 'MODELS_DISABLED');
+            return serialize(() => runModel.transaction(actor, owner, work));
           },
           moduleHistory: queued((actor, query) =>
             moduleHistory(db.getDriverForObject(POLICY).getKnex(), session(actor), tenant, query),

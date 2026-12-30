@@ -33,6 +33,7 @@ try {
     run(['test/payment.mjs'], { BP_UI_PG_URL: url, BP_TENANT: prefix + '_payments' });
   } else {
     run(['--test', 'packages/database/integration/storage.test.mjs']);
+    run(['--test', 'packages/database/test/provisioning.test.mjs'], { BP_PROVISION_PG: '1' });
     run(
       [
         '--test',

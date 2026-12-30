@@ -162,6 +162,33 @@ test('领用 9 件、次日改为 14 件，保留原始数量、金额、两次�
   await assert.rejects(totals(reader, 'original'), /ARRAY_FORBIDDEN/);
 });
 
+test('业务事务中的领用单与变更历史一起提交或回滚', async (t) => {
+  const { open } = await setup(t, 'stocktx');
+  const db = await open();
+  await authorize(db);
+  const worker = db.forActor(buyer);
+  const reader = db.forActor(manager);
+  const id = await worker.transaction(owner, async (tx) => {
+    const items = tx.model(issue);
+    const record = await items.create({ qty: 9, amount_cents: 10000 });
+    await items.update(record.id, { qty: 9 }, { qty: 14 });
+    return record.id;
+  });
+  const query = { arrayId, recordId: id };
+  const history = await reader.moduleHistory(query);
+  assert.deepEqual(history.rows.map((row) => row.changes.quantity.after), [9, 14]);
+  await assert.rejects(
+    worker.transaction(owner, async (tx) => {
+      const items = tx.model(issue);
+      await items.update(id, { qty: 14 }, { qty: 20 });
+      await items.update(id, { qty: 14 }, { qty: 21 });
+    }),
+    /TRANSITION_REJECTED/,
+  );
+  assert.equal((await worker.model(owner, issue).list({ id }))[0].qty, 14);
+  assert.deepEqual(await reader.moduleHistory(query), history);
+});
+
 test('部门明细权限不能凭领用单号读取其他部门的现值、原值或变更记录', async (t) => {
   const org = config();
   org.departments.push({ id: 'other', name: '乙项目部' });

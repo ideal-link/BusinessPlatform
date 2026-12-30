@@ -7,11 +7,13 @@ import type {
 } from '@nestjs/common'
 import assert from 'node:assert/strict'
 import { DataAdapter, type PlatformOptions } from './ports.ts'
+import type { RegistryCommand, RegistryWork, TransactionWork } from '@ideal-link/database'
 import type { Model, Repository } from '@ideal-link/database/schema'
-import type { PostData } from './ports.ts'
+import type { AccountTransactions, PostData } from './ports.ts'
 import { featureOwner } from './discovery.ts'
 import { LocalDataAdapter } from './local.adapter.ts'
 
+const ACCOUNT_TRANSACTIONS = Symbol('ACCOUNT_TRANSACTIONS')
 const DATA_DIR = Symbol('DATA_DIR')
 
 // Keep authorization, command and snapshot refresh together, even for operations
@@ -43,6 +45,11 @@ export class RequestQueue implements OnModuleInit, OnModuleDestroy, OnApplicatio
 }
 
 export abstract class ModuleData {
+  abstract accountTransaction<I extends object, T>(
+    command: RegistryCommand<I>,
+    work: RegistryWork<I, T>,
+  ): Promise<T>
+  abstract transaction<T>(client: PostData, work: TransactionWork<T>): Promise<T>
   abstract model(client: PostData, definition: Model): Repository
 }
 
@@ -57,8 +64,19 @@ export class FeatureDataModule {
       providers: [
         {
           provide: ModuleData,
-          inject: [DataAdapter],
-          useFactory: (adapter: DataAdapter): ModuleData => ({
+          inject: [DataAdapter, ACCOUNT_TRANSACTIONS],
+          useFactory: (adapter: DataAdapter, accounts: AccountTransactions | null): ModuleData => ({
+            async accountTransaction(command, work) {
+              assert(accounts, 'ACCOUNT_TRANSACTIONS_DISABLED')
+              const snapshot = structuredClone(command)
+              const { accountId, tenantGrant } = await accounts.authorize(owner, snapshot.requestId)
+              const client = accounts.registry.bind({ owner, accountId, tenantGrant })
+              return client.transaction(snapshot, work)
+            },
+            transaction(client, work) {
+              assert(adapter.transaction, 'TRANSACTIONS_DISABLED')
+              return adapter.transaction(client, owner, work)
+            },
             model(client, definition) {
               assert(adapter.repository, 'MODELS_DISABLED')
               return adapter.repository(client, owner, definition)
@@ -79,13 +97,14 @@ export class DataModule {
       module: DataModule,
       providers: [
         { provide: DATA_DIR, useValue: folder },
+        { provide: ACCOUNT_TRANSACTIONS, useValue: options.accountTransactions ?? null },
         {
           provide: DataAdapter,
           useValue: options.adapter ?? new LocalDataAdapter(options.postgres),
         },
         RequestQueue,
       ],
-      exports: [DataAdapter, RequestQueue],
+      exports: [DataAdapter, RequestQueue, ACCOUNT_TRANSACTIONS],
     }
   }
 }
