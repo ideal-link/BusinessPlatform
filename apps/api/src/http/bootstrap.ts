@@ -17,7 +17,7 @@ export async function startServer(
   folder: string,
   port: number,
   options: PlatformOptions = {},
-  auth?: { origin?: string; menus?: SiteMenus; sendCode?: SendCode },
+  auth?: { origin?: string; menus?: SiteMenus; sendCode?: SendCode; portal?: import('../auth/personal.ts').PersonalPortal },
 ) {
   const adapter = new FastifyAdapter({
     routerOptions: { ignoreTrailingSlash: true },
@@ -65,6 +65,7 @@ export async function startServer(
         auth.origin,
         auth.menus,
         auth.sendCode,
+        auth.portal,
       )
     } else {
       adapter.getInstance().get('/auth/me', async () => ({ demo: true }))

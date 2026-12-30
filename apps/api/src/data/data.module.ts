@@ -14,6 +14,7 @@ import { featureOwner } from './discovery.ts'
 import { LocalDataAdapter } from './local.adapter.ts'
 
 const ACCOUNT_TRANSACTIONS = Symbol('ACCOUNT_TRANSACTIONS')
+const ACCOUNT_COMMANDS = Symbol('ACCOUNT_COMMANDS')
 const DATA_DIR = Symbol('DATA_DIR')
 
 // Keep authorization, command and snapshot refresh together, even for operations
@@ -45,6 +46,7 @@ export class RequestQueue implements OnModuleInit, OnModuleDestroy, OnApplicatio
 }
 
 export abstract class ModuleData {
+  readonly account?: import('./account-commands.ts').AccountCommands
   abstract accountTransaction<I extends object, T>(
     command: RegistryCommand<I>,
     work: RegistryWork<I, T>,
@@ -64,8 +66,10 @@ export class FeatureDataModule {
       providers: [
         {
           provide: ModuleData,
-          inject: [DataAdapter, ACCOUNT_TRANSACTIONS],
-          useFactory: (adapter: DataAdapter, accounts: AccountTransactions | null): ModuleData => ({
+          inject: [DataAdapter, ACCOUNT_TRANSACTIONS, ACCOUNT_COMMANDS],
+          useFactory: (adapter: DataAdapter, accounts: AccountTransactions | null,
+            scoped: PlatformOptions['accountCommands']): ModuleData => ({
+            account: scoped?.owner === owner ? scoped.commands : undefined,
             async accountTransaction(command, work) {
               assert(accounts, 'ACCOUNT_TRANSACTIONS_DISABLED')
               const snapshot = structuredClone(command)
@@ -97,6 +101,7 @@ export class DataModule {
       module: DataModule,
       providers: [
         { provide: DATA_DIR, useValue: folder },
+        { provide: ACCOUNT_COMMANDS, useValue: options.accountCommands ?? null },
         { provide: ACCOUNT_TRANSACTIONS, useValue: options.accountTransactions ?? null },
         {
           provide: DataAdapter,
@@ -104,7 +109,7 @@ export class DataModule {
         },
         RequestQueue,
       ],
-      exports: [DataAdapter, RequestQueue, ACCOUNT_TRANSACTIONS],
+      exports: [DataAdapter, RequestQueue, ACCOUNT_TRANSACTIONS, ACCOUNT_COMMANDS],
     }
   }
 }
