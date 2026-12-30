@@ -9,3 +9,11 @@ export function requestIds(request: FastifyRequest): RequestIds {
   ids.set(request, keys)
   return keys
 }
+
+// Hold the site policy lock through the awaited business operation.
+type Execute = () => Promise<unknown>
+export const siteGuards = new WeakMap<FastifyRequest, (execute: Execute) => Promise<unknown>>()
+export function guarded(request: FastifyRequest, execute: Execute) {
+  const guard = siteGuards.get(request)
+  return guard ? guard(execute) : execute()
+}

@@ -1,10 +1,13 @@
 import 'reflect-metadata'
 import { Accounts } from '../auth/accounts.ts'
+import type { SendCode } from '../auth/personal-login.ts'
+import type { SiteMenus } from '../auth/site-menus.ts'
 import { installAccounts } from '../auth/http.ts'
 import { DataAdapter } from '../data/ports.ts'
 import { RequestQueue } from '../data/data.module.ts'
 import { createRequestIds } from '../access/access.module.ts'
 import { requestIds } from './request.ts'
+import type { EventOptions } from '../events/events.module.ts'
 import type { PlatformOptions } from '../data/ports.ts'
 import { NestFactory } from '@nestjs/core'
 import { FastifyAdapter } from '@nestjs/platform-fastify'
@@ -14,7 +17,7 @@ export async function startServer(
   folder: string,
   port: number,
   options: PlatformOptions = {},
-  auth?: { origin?: string },
+  auth?: { origin?: string; menus?: SiteMenus; sendCode?: SendCode },
 ) {
   const adapter = new FastifyAdapter({
     routerOptions: { ignoreTrailingSlash: true },
@@ -32,7 +35,11 @@ export async function startServer(
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'",
     )
   })
-  const app = await NestFactory.create(HttpModule.register(folder, options), adapter, {
+  let accounts: Accounts | undefined
+  const config: EventOptions = auth
+    ? { ...options, legacyAccountId: async (login: string) => accounts?.legacyPrincipal(login) }
+    : options
+  const app = await NestFactory.create(HttpModule.register(folder, config), adapter, {
     logger: ['error', 'warn'],
     abortOnError: false,
   })
@@ -41,7 +48,7 @@ export async function startServer(
       if (!options.postgres) throw new Error('POSTGRES_URL_REQUIRED')
       const db = app.get(DataAdapter)
       const queue = app.get(RequestQueue)
-      const accounts = new Accounts(options.postgres.postgresUrl, db.tenantId)
+      accounts = new Accounts(options.postgres.postgresUrl, db.tenantId)
       await installAccounts(
         adapter.getInstance(),
         accounts,
@@ -56,6 +63,8 @@ export async function startServer(
             return directory.snapshot()
           }),
         auth.origin,
+        auth.menus,
+        auth.sendCode,
       )
     } else {
       adapter.getInstance().get('/auth/me', async () => ({ demo: true }))

@@ -5,17 +5,22 @@ const labels = {
   'platform-admin': '共效社管理员',
   'product-admin': '公务侯管理员',
 }
-let directory, editing, resetting
+let directory, editing, resetting, independentSites
 const text = (id, value) => {
   el(id).textContent = value
 }
-const notice = (message) => text('notice', message)
+const notice = (message) => {
+  el('loginMessage').classList.remove('info')
+  text(el('guest').hidden ? 'notice' : 'loginMessage', message)
+}
 const show = (id) => {
   el(id).hidden = false
 }
 function changed() {
-  localStorage.setItem('bp-account-change', crypto.randomUUID())
-  location.replace('/account' + location.search)
+  try {
+    localStorage.setItem('bp-account-change', crypto.randomUUID())
+  } catch {}
+  location.reload()
 }
 window.addEventListener('storage', (e) => {
   if (e.key === 'bp-account-change') location.reload()
@@ -24,21 +29,17 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload()
 })
 async function request(path, body) {
-  const options = body
-    ? {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-BP-Request': '1' },
-        body: JSON.stringify(body),
-      }
-    : {}
-  const r = await fetch('/auth/' + path, options)
-  if (path === 'me' && r.status === 401) {
-    await r.text()
-    return null
+  try {
+    const result = await accountRequest('/auth/' + path, body)
+    if (path === 'me' && !result.demo && typeof result.login !== 'string')
+      throw Error('暂时无法验证，请稍后重试')
+    if (path === 'personal' && body.action === 'recover' && result.reset !== true)
+      throw Object.assign(Error('暂时无法确认重置结果'), { uncertain: true })
+    return result
+  } catch (err) {
+    if (path === 'me' && err.status === 401) return null
+    throw err
   }
-  const result = await r.json()
-  if (!r.ok) throw new Error(result.error || '操作失败')
-  return result
 }
 function action(id, fn) {
   const element = el(id),
@@ -46,6 +47,7 @@ function action(id, fn) {
   element.addEventListener(form ? 'submit' : 'click', async (e) => {
     e.preventDefault()
     const btn = form ? e.submitter : element
+    if (btn?.disabled) return
     if (btn) btn.disabled = true
     notice('')
     text('editorError', '')
@@ -72,11 +74,42 @@ function portal(url, title) {
   a.textContent = title
   el('portals').append(a)
 }
+async function loadSignup() {
+  const retry = el('retrySignup')
+  retry.disabled = true
+  try {
+    const config = await request('register/config', {})
+    if (typeof config.enabled !== 'boolean') throw Error()
+    retry.hidden = true
+    el('signupLink').hidden = !config.enabled
+  } catch {
+    retry.hidden = false
+  } finally {
+    retry.disabled = false
+  }
+}
+el('retrySignup').onclick = loadSignup
 async function openAccount() {
-  const me = await request('me')
+  const retry = el('retryAccount')
+  if (retry.disabled) return
+  retry.disabled = true
+  if (!retry.hidden) text('notice', '正在验证登录状态…')
+  let me
+  try {
+    me = await request('me')
+  } catch (err) {
+    notice(err.message)
+    show('retryAccount')
+    return
+  } finally {
+    retry.disabled = false
+  }
+  retry.hidden = true
+  text('notice', '')
   if (!me) {
     show('guest')
-    el('login').elements.login.focus()
+    initLogin()
+    if (!scanKey()) await loadSignup()
     return
   }
   if (me.demo) {
@@ -91,7 +124,12 @@ async function openAccount() {
     el('security').querySelector('summary').textContent = '首次登录，请修改临时密码'
     return
   }
-  if (me.origins) {
+  if (scanKey()) {
+    initApproval()
+    return
+  }
+  independentSites = Array.isArray(me.applications)
+  if (me.origins && !independentSites) {
     const query = new URLSearchParams(location.search)
     const target = query.get('target'),
       challenge = query.get('challenge')
@@ -104,15 +142,21 @@ async function openAccount() {
     }
   }
   show('home')
-  const has = (role) => me.roles.includes(role)
+  const has = (role) =>
+    independentSites && role.endsWith('-admin')
+      ? me.applications.includes(role.slice(0, -6))
+      : me.roles.includes(role)
+  const siteLabels = { platform: '共效社管理平台', product: '公务侯管理平台' }
   if (has('platform-admin')) portal(me.origins?.platform || '/platform/', '共效社管理平台')
   if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
   if (has('admin') || me.posts.length) portal('/', '企业工作台')
   text(
     'roles',
-    [...me.roles.map((k) => labels[k]), ...me.posts.map((p) => p.name + ' · ' + p.post)].join(
-      '　',
-    ) || '暂无可用应用，请联系管理员授权或确认企业任职。',
+    [
+      ...(me.applications || []).map((k) => siteLabels[k]),
+      ...me.roles.map((k) => labels[k]),
+      ...me.posts.map((p) => p.name + ' · ' + p.post),
+    ].join('　') || '暂无可用应用，请联系管理员授权或确认企业任职。',
   )
   if (me.owner) {
     show('admin')
@@ -135,7 +179,7 @@ async function loadUsers() {
     const person = directory.people.find((p) => p.id === user.employee)
     sub.textContent =
       [
-        ...user.roles.map((k) => labels[k]),
+        ...user.roles.filter((k) => !independentSites || k === 'admin').map((k) => labels[k]),
         ...(user.employee ? [person?.name || '人员已移除'] : []),
       ].join(' · ') || '暂未分配'
     info.append(sub)
@@ -169,7 +213,11 @@ function edit(user) {
   el('user').querySelector('fieldset').hidden = !!user?.owner
   f.login.value = user?.login || ''
   f.login.readOnly = !!user
-  for (const checkbox of f.roles) checkbox.checked = !!user?.roles.includes(checkbox.value)
+  for (const checkbox of f.roles) {
+    checkbox.disabled = independentSites && checkbox.value !== 'admin'
+    checkbox.parentElement.hidden = checkbox.disabled
+    checkbox.checked = !checkbox.disabled && !!user?.roles.includes(checkbox.value)
+  }
   f.employee.replaceChildren(new Option('不绑定企业人员', ''))
   for (const person of directory.people) {
     const option = new Option(person.name + ' · ' + person.id, person.id)
@@ -214,12 +262,20 @@ action('user', (form) =>
 action('confirmReset', () =>
   save({ action: 'reset', login: resetting.login, revision: resetting.revision }),
 )
-action('login', async (form) => {
-  await request('login', Object.fromEntries(form))
-  changed()
-})
 action('logout', async () => {
-  await request('logout', {})
+  for (const id of ['admin', 'security', 'home', 'approvePanel']) el(id).hidden = true
+  text('who', '')
+  notice('正在退出…')
+  try {
+    await request('logout', {})
+  } catch {
+    try {
+      if (!(await request('me'))) return changed()
+    } catch {}
+    text('logout', '重试退出')
+    notice('暂时无法确认是否已退出，请重试退出。')
+    return
+  }
   changed()
 })
 action('password', async (form) => {
@@ -227,4 +283,11 @@ action('password', async (form) => {
   await request('password', { old: form.get('old'), next: form.get('next') })
   changed()
 })
-openAccount().catch((e) => notice(e.message))
+function startAccount() {
+  openAccount().catch((err) => notice(err.message))
+}
+el('retryAccount').onclick = startAccount
+window.addEventListener('online', () => {
+  if (!el('retryAccount').hidden) startAccount()
+})
+startAccount()

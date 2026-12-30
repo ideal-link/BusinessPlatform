@@ -1,4 +1,4 @@
-import { requestIds } from './request.ts'
+import { guarded, requestIds } from './request.ts'
 import type { PlatformOptions } from '../data/ports.ts'
 import {
   Body,
@@ -72,7 +72,7 @@ class ApiController {
   @Post('/api')
   @HttpCode(200)
   legacy(@Req() request: FastifyRequest, @Body() body: RequestBody) {
-    return this.platform.run(body, requestIds(request))
+    return guarded(request, () => this.platform.run(body, requestIds(request)))
   }
 
   // Only declared static URLs are registered. A body cannot override the route.
@@ -81,7 +81,9 @@ class ApiController {
   execute(@Req() request: FastifyRequest, @Body() body: unknown) {
     const op = operations.get(request.routeOptions.url ?? '')
     assert(op, 'UNKNOWN_ACTION')
-    return this.platform.run({ ...routed.parse(body), op }, requestIds(request))
+    return guarded(request, () =>
+      this.platform.run({ ...routed.parse(body), op }, requestIds(request)),
+    )
   }
 }
 

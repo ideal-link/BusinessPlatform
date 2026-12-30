@@ -1,3 +1,4 @@
+import { resourceAllowed } from './account.js'
 import { useState, type ReactNode, type FormEvent } from 'react'
 import { ArrowRight, LockKeyhole, ShieldCheck } from 'lucide-react'
 import type {
@@ -193,7 +194,7 @@ export function DefinitionForm({
             取消
           </button>
         )}
-        <button className="ra-primary">
+        <button hidden={!resourceAllowed('publish')} className="ra-primary">
           {publishLabel}
           <ArrowRight />
         </button>
@@ -246,7 +247,8 @@ export function GrantForm({ catalog, item, save, name }: ResourceEditorProps & {
         </label>
       </div>
       <div className="ra-foot">
-        {outgoing?.active &&
+        {resourceAllowed('revoke') &&
+          outgoing?.active &&
           (confirm ? (
             <>
               <small>下级将暂停读写，确认撤销？</small>
@@ -263,7 +265,7 @@ export function GrantForm({ catalog, item, save, name }: ResourceEditorProps & {
               撤销授权
             </button>
           ))}
-        {!confirm && (
+        {resourceAllowed('grant') && !confirm && (
           <button
             className="ra-primary"
             onClick={() =>
