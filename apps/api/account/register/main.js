@@ -4,12 +4,19 @@ let enabled = false,
   grant = '',
   verified = ''
 const error = (msg) => ($('error').textContent = msg)
-const post = (path, data) => accountRequest('/auth/' + path, data)
+const post = (path, data) => accountRequest(new URL('../auth/' + path, location.href).href, data)
 function view(id) {
   for (const page of ['extra', 'personal', 'result']) $(page).hidden = page !== id
   $('steps').hidden = !['personal', 'extra'].includes(id)
   $('steps').classList.toggle('next', id === 'extra')
   $('login').hidden = id === 'result'
+  const first = id === 'personal'
+  $('password-rules').hidden = !first
+  $('ruleTitle').textContent = first ? '设置登录密码' : '保管账号密码'
+  document.querySelector('#steps i').textContent = first ? '1' : '✓'
+  const steps = document.querySelectorAll('#steps span')
+  steps.forEach((step) => step.removeAttribute('aria-current'))
+  if (id !== 'result') steps[first ? 0 : 1].setAttribute('aria-current', 'step')
   error('')
 }
 function action(id, event, fn) {
@@ -18,29 +25,77 @@ function action(id, event, fn) {
     const btn = e.submitter || $(id)
     if (btn.disabled || !enabled) return
     btn.disabled = true
-    for (const field of $(id).elements) field.disabled = true
+    const fields = [...$(id).elements].filter((field) => !field.disabled)
+    for (const field of fields) field.disabled = true
     error('')
     try {
       await fn()
     } catch (ex) {
       error(ex.message)
     } finally {
-      for (const field of $(id).elements) field.disabled = false
+      for (const field of fields) field.disabled = false
+      updateSend()
       btn.disabled = false
     }
   }
 }
-$('login').onclick = $('enter').onclick = () => location.replace('/account')
-$('show').onclick = () => {
-  $('pwd').type = $('pwd').type === 'password' ? 'text' : 'password'
-  $('show').textContent = $('pwd').type === 'password' ? '显示' : '隐藏'
+$('enter').onclick = () => location.replace('../account')
+function reveal(field, visible) {
+  field.type = visible ? 'text' : 'password'
+  const toggle = field.nextElementSibling
+  toggle.setAttribute('aria-label', (visible ? '隐藏' : '显示') + field.getAttribute('aria-label'))
+}
+for (const field of [$('pwd'), $('again')]) {
+  field.nextElementSibling.onclick = () => reveal(field, field.type === 'password')
+}
+let sending = false, countdown
+const cooldown = new Map()
+function updateSend() {
+  clearTimeout(countdown)
+  const until = cooldown.get($('phone').value) ?? 0
+  const left = Math.ceil((until - Date.now()) / 1000)
+  $('send').disabled = sending || left > 0 || $('phone').disabled
+  $('send').textContent = sending ? '正在发送…' : left > 0 ? left + 's 重新发送' : '获取验证码'
+  if (left > 0) countdown = setTimeout(updateSend, 1000)
+}
+$('send').onclick = async () => {
+  if (!enabled || sending || !$('phone').reportValidity()) return
+  const phone = $('phone').value
+  sending = true
+  $('sendStatus').textContent = ''
+  error('')
+  updateSend()
+  try {
+    const result = await post('register/send', { phone })
+    if (result.sent !== true) throw Error('请稍后重试')
+    cooldown.set(phone, Date.now() + 60000)
+    if ($('phone').value === phone) {
+      grant = verified = $('code').value = ''
+      $('sendStatus').textContent = '已模拟发送，请输入短信验证码。'
+      $('code').focus()
+    }
+  } catch (ex) {
+    if ($('phone').value === phone) error(ex.message)
+  } finally {
+    sending = false
+    updateSend()
+  }
 }
 $('phone').oninput = () => {
+  updateSend()
   verified = grant = $('code').value = ''
+  $('sendStatus').textContent = ''
+  $('pwd').value = $('again').value = ''
+  reveal($('pwd'), false)
+  reveal($('again'), false)
+  passwordError('')
+  error('')
   $('extra').reset()
 }
 $('code').oninput = () => {
   grant = verified = ''
+  $('sendStatus').textContent = ''
+  error('')
 }
 function passwordError(value) {
   const rules = [
@@ -60,6 +115,7 @@ $('pwd').oninput = () => {
 action('personal', 'onsubmit', async () => {
   const phone = $('phone').value,
     password = $('pwd').value
+  if (sending) throw Error('请等待短信发送完成')
   const issue = passwordError(password)
   if (issue) throw Error(issue)
   if (password !== $('again').value) throw Error('两次密码输入不一致')
@@ -75,7 +131,7 @@ $('kind').onchange = () => {
   $('number').value = ''
 }
 $('prev').onclick = () => view('personal')
-$('terms').onclick = () => document.querySelector('dialog').showModal()
+$('terms').onclick = () => $('agreement').showModal()
 function validCard(n) {
   const date = n.slice(6, 10) + '-' + n.slice(10, 12) + '-' + n.slice(12, 14)
   return (
@@ -137,7 +193,7 @@ action('extra', 'onsubmit', async () => {
   document.querySelector('#result p').textContent = '正在登录个人账号…'
   try {
     await post('login',{login,password})
-    location.replace('/account')
+    location.replace('../account')
   } catch {
     $('enter').hidden=false
     document.querySelector('#result p').textContent = '自动登录失败，请使用手机号和刚设置的密码登录账号中心。'
@@ -149,8 +205,16 @@ async function loadConfig() {
   error('正在加载注册配置…')
   try {
     const config = await post('register/config', {})
-    if (config.enabled === false) return location.replace('/account')
+    if (config.enabled === false) return location.replace('../account')
     if (config.enabled !== true || !config.agreementVersion) throw Error()
+    if (config.agreementUrl) {
+      const url = new URL(config.agreementUrl)
+      if (url.protocol !== 'https:') throw Error()
+      $('policy').href = url.href
+      $('policy').hidden = false
+    } else if (config.agreementVersion === 'test-v1') {
+      $('terms').hidden = false
+    } else throw Error()
     agreementVersion = config.agreementVersion
     enabled = true
     view('personal')

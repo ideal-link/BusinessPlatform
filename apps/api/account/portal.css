@@ -1,0 +1,77 @@
+.public-hero {
+  flex: 1; position: relative; display: grid; align-items: center;
+  background: #e2f3ff url("./account-scene.webp") center / 100% 100% no-repeat;
+}
+.public-logo { background: transparent; border: 0; position: absolute; left: min(46px, 3vw); top: min(43px, 4.65svh) }
+.public-logo img, .slogan { display: block; height: auto }
+.dock { z-index: 3; position: fixed; top: calc(47.5% - 47px); right: 8px; box-shadow: 0 2px 9px #2847781c }
+.dock button {
+  border: 0; padding: 0; border-radius: 0;
+  display: grid; place-content: center; justify-items: center; width: 54px; height: 47px;
+  gap: 2px; font-size: 12px; line-height: 20px; background: white;
+}
+.dock #tel:hover { background: #eef6ff; color: #2048b1 }
+.public-end a { color: inherit; text-decoration: underline; text-underline-offset: 2px }
+.dock [data-support] { background: #335bc6; color: white; font-weight: 600 }
+.dock [data-support]:hover { background: #224cb2; color: white }
+.dock [data-support] img { border-radius: 50%; background: white }
+#telMessage {
+  position: absolute; bottom: 0; right: 64px; width: max-content; padding: 8px 12px;
+  background: white; border-radius: 6px; box-shadow: 0 2px 9px #28477833;
+}
+.benefits {
+  display: grid; grid-template-columns: 566fr 526fr 564fr; gap: 16px;
+  width: 88%; margin: 0 auto; padding-top: 27px;
+}
+.benefits article { padding: 22px 24px; min-height: 116px; box-shadow: 0 3px 12px #1d478b24; border-radius: 8px }
+.benefits article h3 { display: flex; align-items: center; margin: 0; font-size: 16px; line-height: 24px; margin-bottom: 14px; letter-spacing: -.35px; gap: 8px }
+.benefits article img { width: 24px; height: 24px }
+.benefits article p { margin: 0; font-size: 12px; line-height: 18px; color: #1d3552; overflow-wrap: anywhere }
+.public-end {
+  display: flex; justify-content: center; gap: 12px; color: #152c4c;
+  font-size: 12px; line-height: 18px; padding: 47px 32px 17px; flex-wrap: wrap;
+}
+@media (max-width: 1620px) {
+  .benefits { width: 90% }
+  .benefits article { padding: 20px }
+}
+@media (max-height: 830px) {
+  .benefits { padding-top: 22px }
+  .benefits article { min-height: 108px; padding-block: 17px }
+  .public-end { padding-block: 33px 13px }
+}
+@media (max-width: 1260px) {
+  .benefits { width: 93%; gap: 13px }
+  .benefits article { padding-inline: 16px }
+  .benefits article h3 { font-size: 15px; margin-bottom: 12px; gap: 5px }
+}
+@media (max-height: 710px) and (min-width: 821px) {
+  .public-logo { top: 22px }
+  .benefits { padding-top: 16px }
+  .benefits article { min-height: 94px; padding-block: 13px }
+  .benefits article h3 { margin-bottom: 7px; line-height: 21px }
+  .public-end { padding-block: 18px 9px }
+}
+@media (max-width: 1030px) {
+  .benefits { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .benefits article h3 { font-size: 14px }
+  .benefits article img { width: 20px; height: 20px }
+}
+@media (max-width: 820px) {
+  .public-hero { background-size: cover; background-position: 48% 50% }
+  .public-logo { top: 20px; left: 24px }
+  .public-logo img { width: 110px }
+  .benefits { grid-template-columns: 1fr; gap: 14px }
+  .benefits article { padding: 16px; min-height: 0 }
+  .benefits article h3 { margin-bottom: 7px }
+  .public-end { padding-block: 26px 16px; gap: 4px 10px }
+}
+@media (max-width: 600px) {
+  .public-logo { left: 16px; top: 16px }
+  .public-logo img { width: 99px }
+  .public-hero { display: block }
+  .dock { position: relative; display: flex; top: auto; right: auto; margin: 0 auto 16px; width: max-content }
+  .dock button { display: flex; align-items: center; width: auto; padding: 0 12px; height: 36px; font-size: 12px }
+  #telMessage { right: 50%; transform: translateX(50%); bottom: 48px }
+  .public-end { padding-block: 20px 45px }
+}

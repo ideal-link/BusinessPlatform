@@ -1,6 +1,13 @@
 -- Offline downgrade, after a verified backup. Preserve post-upgrade edits.
 BEGIN;
 LOCK TABLE bp_auth.site_policy_revision IN ACCESS EXCLUSIVE MODE;
+-- Older applications cannot enforce the read-only assignment.
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM bp_auth.site_policy_revision p WHERE to_jsonb(p)->>'super_account' IS NOT NULL) THEN
+  RAISE EXCEPTION 'V4_DESIGNATION_REQUIRES_VERIFIED_BACKUP';
+ END IF;
+END $$;
 INSERT INTO bp_auth.site_policy(tenant,site,state,policy)
  SELECT p.tenant,p.site,p.state,CASE WHEN p.state='ready' THEN jsonb_build_object(
  'version',p.version,'alias',p.alias,'first',p.first_account,

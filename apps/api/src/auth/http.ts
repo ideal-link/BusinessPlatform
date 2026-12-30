@@ -3,7 +3,7 @@ import { createSites, readCookie } from './sites.ts'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { personalLogin, type SendCode } from './personal-login.ts'
-import { resolve } from 'node:path'
+import { extname, resolve } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z, ZodError } from 'zod'
 import { actors, type Org } from '@ideal-link/contracts/model'
@@ -94,11 +94,15 @@ export async function installAccounts(
       `${key}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 28800 : 0}${key === 'bp_local' ? '' : '; Secure'}`,
     )
   }
-  const signup = registration(store, store.tenant, external)
-  const personal = personalLogin(store, sendCode, !!signup && !sendCode)
+  const signup = registration(store, store.tenant)
+  // Registration simulation must not enable access to existing accounts.
+  const localLoginFixture = !!signup && !sendCode && !external && process.env.NODE_ENV === 'test' &&
+    process.env.BP_REGISTER_MODE === 'fixed' && store.tenant.startsWith('check')
+  const personal = personalLogin(store, sendCode, localLoginFixture)
   const publicActions = new Set([
     '/auth/personal',
     '/auth/register/config',
+    '/auth/register/send',
     '/auth/register/verify',
     '/auth/register',
   ])
@@ -109,19 +113,33 @@ export async function installAccounts(
     ['/account-request.js', 'request.js'],
     ['/login.js', 'login.js'],
     ['/login.css', 'login.css'],
+    ['/portal.css', 'portal.css'],
+    ['/portal.js', 'portal.js'],
+    ['/account-scene.webp', 'register/scene.webp'],
+    ['/gongwuhou.png', 'gongwuhou.png'],
     ['/landscape.svg', 'landscape.svg'],
     ['/qr.js', createRequire(import.meta.url).resolve('qrcode-generator')],
   ])
+  // Both guest pages use the same artwork, even when registration is disabled.
+  const artwork = new Map<string, Buffer>()
+  for (const image of ['slogan', 'advisor', 'phone', 'building', 'orbit', 'data']) {
+    const file = 'register/' + image + '.png'
+    artwork.set(file, await readFile(resolve(accountDirectory, file)))
+  }
   if (signup) {
     files.set('/register/', 'register/index.html')
     files.set('/register/main.js', 'register/main.js')
     files.set('/register/main.css', 'register/main.css')
+    files.set('/register/scene.webp', 'register/scene.webp')
+    for (const file of artwork.keys()) files.set('/' + file, file)
   }
   const iam = process.env.BP_SITE_IAM === '1' ? new SiteAccess(store, menus) : null
   const siteKey = (req: FastifyRequest, s: Site) => name(req) + '_' + s
   if (iam) {
     files.set('/iam.js', 'iam.js')
     files.set('/iam.css', 'iam.css')
+    files.set('/iam-city.svg', 'iam-city.svg')
+    files.set('/iam-wave.svg', 'iam-wave.svg')
     for (const s of ['platform', 'product'] as const) {
       const path = '/iam/' + s
       files.set(path, 'iam.html')
@@ -149,16 +167,36 @@ export async function installAccounts(
       })
     }
   }
+  const types: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml; charset=utf-8',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+  }
+  // Inline the PNGs at startup. Keep the original URLs available for older pages.
+  const logo = await readFile(resolve(accountDirectory, 'gongwuhou.png'))
+  const pngUrl = (image: Buffer) => 'data:image/png;base64,' + image.toString('base64')
+  const logoUrl = pngUrl(logo)
+  let portal = await readFile(resolve(accountDirectory, 'portal.html'), 'utf8')
+  for (const [name, image] of artwork)
+    portal = portal.replaceAll('{{' + name + '}}', pngUrl(image))
+  const [start, end] = portal.split('{{card}}')
+  if (!start || !end) throw Error('Invalid account portal template')
+  artwork.set('gongwuhou.png', logo)
+  artwork.set('register/scene.webp', await readFile(resolve(accountDirectory, 'register/scene.webp')))
   for (const [path, file] of files) {
-    const content = await readFile(resolve(accountDirectory, file))
-    const mime = file.endsWith('.html')
-      ? 'text/html'
-      : file.endsWith('.js')
-        ? 'text/javascript'
-        : file.endsWith('.svg')
-          ? 'image/svg+xml'
-          : 'text/css'
-    server.get(path, async (_req, res) => res.type(mime + '; charset=utf-8').send(content))
+    let content = artwork.get(file) ?? (await readFile(resolve(accountDirectory, file)))
+    if (file.endsWith('.html')) {
+      const html = content.toString('utf8')
+        .replace('{{portalStart}}', start)
+        .replace('{{portalEnd}}', end)
+        .replaceAll('{{brandLogo}}', logoUrl)
+      content = Buffer.from(html)
+    }
+    const mime = types[extname(file)] ?? 'application/octet-stream'
+    server.get(path, async (_req, res) => res.type(mime).send(content))
   }
   server.addHook('onRequest', async (req, res) => {
     const route = req.routeOptions.url ?? ''
@@ -168,6 +206,8 @@ export async function installAccounts(
     const satellite = app === 'platform' || app === 'product' ? app : undefined
     if (app && sites.origins && req.method === 'GET') {
       if (route === '/auth/return' || route === '/auth/authorize') return
+      if (satellite && route === '/register/')
+        return res.redirect(sites.origins.enterprise + '/register/')
       if (satellite && route === '/account')
         return res.redirect(sites.origins.enterprise + '/account')
       if (satellite && route === '/') return res.redirect('/' + satellite + '/')
@@ -351,6 +391,9 @@ export async function installAccounts(
     if (!signup) throw new AccountError(403, '注册未开放')
     return signup
   }
+  endpoint('POST', '/auth/register/send', async (req) =>
+    activeRegistration().send(req.body, req.ip),
+  )
   endpoint('POST', '/auth/register/verify', async (req) =>
     activeRegistration().verify(req.body, req.ip),
   )

@@ -3,7 +3,7 @@ const el = (id) => document.getElementById(id)
 const labels = {
   admin: '企业管理员',
   'platform-admin': '共效社管理员',
-  'product-admin': '公务侯管理员',
+  'product-admin': '公悟侯管理员',
 }
 let directory, editing, resetting, independentSites
 const text = (id, value) => {
@@ -30,7 +30,7 @@ window.addEventListener('pageshow', (e) => {
 })
 async function request(path, body) {
   try {
-    const result = await accountRequest('/auth/' + path, body)
+    const result = await accountRequest(new URL('./auth/' + path, location.href).href, body)
     if (path === 'me' && !result.demo && typeof result.login !== 'string')
       throw Error('暂时无法验证，请稍后重试')
     if (path === 'personal' && body.action === 'recover' && result.reset !== true)
@@ -146,9 +146,9 @@ async function openAccount() {
     independentSites && role.endsWith('-admin')
       ? me.applications.includes(role.slice(0, -6))
       : me.roles.includes(role)
-  const siteLabels = { platform: '共效社管理平台', product: '公务侯管理平台' }
-  if (has('platform-admin')) portal(me.origins?.platform || '/platform/', '共效社管理平台')
-  if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
+  const siteLabels = { platform: '共效社管理后台', product: '公悟侯管理后台' }
+  if (has('platform-admin')) portal(me.origins?.platform || '/platform/', siteLabels.platform)
+  if (has('product-admin')) portal(me.origins?.product || '/product/', siteLabels.product)
   if (has('admin') || me.posts.length) portal('/', '企业工作台')
   text(
     'roles',

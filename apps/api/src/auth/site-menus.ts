@@ -26,7 +26,15 @@ const resources = {
   },
 }
 const registered = [...managementMenus, resources]
-export const defaultMenus: SiteMenus = { platform: registered, product: registered }
+export const frontendMenu: SiteMenu = {
+  id: 'frontend',
+  label: '服务前端管理',
+  actions: { view: '查看', edit: '编辑' },
+}
+export const defaultMenus: SiteMenus = {
+  platform: [...registered, frontendMenu],
+  product: registered,
+}
 
 export function keys(menus: readonly SiteMenu[]) {
   return menus.flatMap((m) => Object.keys(m.actions).map((action) => m.id + '.' + action))
@@ -36,7 +44,8 @@ export function directory(menus: readonly SiteMenu[]) {
   const seen = new Set<string>()
   const valid = (s: string) => /^[a-z][a-zA-Z0-9_-]*$/.test(s)
   for (const { id, label, actions, entry, example } of menus) {
-    const internal = registered.some((m) => m.id === id)
+    const internal =
+      (id === frontendMenu.id && !example && !entry) || registered.some((m) => m.id === id)
     if (internal ? entry || example : !entry && !example) throw Error('菜单入口无效')
     if (entry && (!/^\/[a-zA-Z0-9][a-zA-Z0-9_/-]*$/.test(entry) || example))
       throw Error('业务入口须为本站路径')

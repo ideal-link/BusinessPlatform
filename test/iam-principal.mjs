@@ -1,3 +1,4 @@
+import { openService } from './site-designation.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomUUID, randomBytes } from 'node:crypto'
@@ -31,6 +32,7 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
   const phone = '13900000991',
     password = 'aB' + randomBytes(6).toString('hex')
   const signup = registration(store, tenant)
+  await signup.send({ phone }, '127.0.0.1')
   const { grant } = await signup.verify({ phone, code: '666666' }, '127.0.0.1')
   await signup.register({
     phone,
@@ -94,10 +96,17 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
   for (const [i, scope] of scopes.entries()) {
     const path = '/api/' + scope + '/resources'
     if (i < 2) {
-      assert.equal(await iam.init(scope, phone), '已完成')
+      if (i === 0) assert.equal(await iam.init(scope, phone), '已完成')
+      else await openService(store, tenant, phone, password)
       await entries(scopes.slice(0, i + 1))
       await call(path, {}, 401)
       await call('/iam/' + scope, { action: 'login', login: phone, password })
+    }
+    if (i === 1) {
+      const { data } = await call('/iam/product', { action: 'roles' })
+      assert.equal(data.total, 0)
+    }
+    if (i === 0) {
       await call(path, {}, 403)
       const {
         data: {
@@ -157,7 +166,7 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
       t,
     ]),
   )
-  assert.equal(log.rows.length, 2)
+  assert.equal(log.rows.length, 3)
   assert.ok(log.rows.every((r) => r.actor === user.user_id))
   await call('/iam/platform', { action: 'logout' })
   await call('/api/platform/resources', {}, 401)

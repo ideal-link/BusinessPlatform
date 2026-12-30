@@ -4,11 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>管理后台</title>
-    <link rel="stylesheet" href="/iam.css" />
-    <script defer src="/account-request.js"></script>
-    <script defer src="/iam.js"></script>
+    <link rel="stylesheet" href="../iam.css" />
+    <script defer src="../account-request.js"></script>
+    <script defer src="../iam.js"></script>
   </head>
   <body>
+    <template id="product-brand">
+      <img class="brand" src="{{brandLogo}}" alt="公悟侯" width="129" height="46" />
+    </template>
     <div id="app"></div>
     <dialog aria-labelledby="dialog-title"></dialog>
     <div role="status"></div>

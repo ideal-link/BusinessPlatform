@@ -1,3 +1,4 @@
+import { openService } from './site-designation.mjs'
 import { walkthrough } from './site-menus.mjs'
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
@@ -38,7 +39,8 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     const init = () => site.init('platform', '13900001001', 'Demo')
     assert.match(await site.init('platform', '13900001001', '1bad'), /失败/)
     assert.equal(await init(), '已完成')
-    await site.init('product', '13900001001', 'Demo')
+    assert.match(await site.init('product', '13900001001', 'Demo'), /指定超级管理员/)
+    await openService(store, tenant, '13900001001', password + 'x', 'Demo')
     const login = (s = 'platform', login = 'demo') =>
       site.run(s, '', { action: 'login', login, password: password + 'x' })
     const p = (await login()).token,
@@ -77,18 +79,35 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
       ),
       /权限已变更/,
     )
+    assert.equal(
+      await sample.run(
+        'product',
+        other,
+        { action: 'session' },
+        {
+          right: 'company.review',
+          execute: async () => true,
+        },
+      ),
+      true,
+    )
     const [me] = (await call('accounts')).rows
+    assert.equal(me.isInitialAdmin, true)
     await assert.rejects(call('account.delete', { id: me.id, version: 1 }), /请至少保留/)
     const choices = await call('choices')
     const add = { id: choices.users[0].id, role: me.role }
+    await assert.rejects(call('account.create', { ...add, isInitialAdmin: true }), /isInitialAdmin/)
     const race = await Promise.allSettled([
       call('account.create', add),
       call('account.create', add),
     ])
     assert.equal(race.filter((x) => x.status === 'fulfilled').length, 1)
     await assert.rejects(call('account.create', add), /重复/)
+    const [sameRole] = (await call('accounts', { q: '接任人' })).rows
+    assert.equal(sameRole.role, me.role)
+    assert.equal(sameRole.isInitialAdmin, false)
     let staff = (await login('platform', '13900001002')).token
-    await assert.rejects(call('role.delete', { id: me.role, version: 1, count: 1 }), /数据已变化/)
+    await assert.rejects(call('role.delete', { id: me.role, version: 3, count: 1 }), /数据已变化/)
     await assert.rejects(call('role.create', { name: '😀'.repeat(31), rights: [] }), /30/)
     await assert.rejects(call('role.create', { name: 'test', rights: ['account.edit'] }), /依赖/)
     await call('role.create', { name: '😀'.repeat(30), rights: ['account.view'] })
@@ -107,6 +126,13 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     await assert.rejects(call('session'))
     await init()
     await call('account.create', { id: me.user, role: role.id }, staff)
+    const reopened = (await call('accounts', {}, staff)).rows
+    assert.notEqual(reopened.find((row) => row.user === me.user).id, me.id)
+    assert.ok(reopened.every((row) => row.isInitialAdmin === false))
+    const [otherSite] = (await site.run('product', other, { action: 'accounts' })).rows
+    assert.equal(otherSite.user, me.user)
+    assert.equal(otherSite.isInitialAdmin, false)
+    assert.equal(otherSite.isSuperAdmin, true)
     await assert.rejects(login())
     const viewer = (await login('platform', '13900001001')).token
     await assert.rejects(call('roles', {}, viewer))

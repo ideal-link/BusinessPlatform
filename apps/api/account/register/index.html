@@ -3,173 +3,143 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>个人用户注册 · 公务云</title>
-    <link rel="stylesheet" href="/register/main.css" />
-    <script defer src="/account-request.js"></script>
-    <script defer src="/register/main.js"></script>
+    <title>个人用户注册 · 公悟侯</title>
+    <link rel="stylesheet" href="../portal.css" />
+    <link rel="stylesheet" href="./main.css?v=5" />
+    <script defer src="../portal.js"></script>
+    <script defer src="../account-request.js"></script>
+    <script defer src="./main.js"></script>
   </head>
   <body>
-    <header>
-      <b
-        ><svg width="32" height="32" viewBox="0 0 32 32">
-          <rect width="32" height="32" rx="9" fill="#2055d9" />
-          <path
-            d="M6 14L16 7L26 14H21L16 11L11 14ZM10 16H13V22H10ZM19 16H22V22H19ZM7 23H25V25H7Z"
-            fill="white"
-          /></svg
-        >公务云</b
-      ><span>统一账号中心</span><small id="notice">测试环境 · 仅限虚构资料</small>
-    </header>
-    <main>
-      <aside>
-        <h2>注册说明</h2>
-        <p>手机号将作为统一账号的登录名。</p>
-        <p>本次测试不发送短信，验证码为 666666。</p>
-        <p>仅校验证件号码格式，无需上传照片。请使用虚构资料和独立测试密码。</p>
-        <svg viewBox="0 0 320 195" aria-hidden="true">
-          <defs>
-            <linearGradient id="g" x2=".3" y2="1">
-              <stop stop-color="#6396ff" />
-              <stop offset="1" stop-color="#174ecc" />
-            </linearGradient>
-          </defs>
-          <ellipse cx="155" cy="146" rx="133" ry="30" fill="none" stroke="#b5cffc" />
-          <ellipse cx="155" cy="146" rx="101" ry="20" fill="#cee0ff" />
-          <g transform="translate(56 35) rotate(-9 90 50)">
-            <rect width="178" height="108" rx="12" fill="url(#g)" />
-            <rect x="9" y="9" width="160" height="90" rx="8" fill="#fff" opacity=".94" />
-            <circle cx="49" cy="42" r="14" fill="#8bb6ff" />
-            <path d="M24 79Q48 35 74 79" fill="#659af9" />
-            <path
-              d="M90 38H145M90 55H132M90 72H117"
-              stroke="#aacaff"
-              stroke-width="8"
-              stroke-linecap="round"
-            />
-          </g>
-          <path
-            d="M210 72L251 88Q253 137 210 157Q167 137 169 88Z"
-            fill="url(#g)"
-            stroke="white"
-            stroke-width="4"
-          />
-          <path
-            d="M191 112L205 126L230 100"
-            fill="none"
-            stroke="white"
-            stroke-width="7"
-            stroke-linecap="round"
-          />
-        </svg>
-      </aside>
-      <section>
-        <div class="top">
-          <h1>个人用户注册</h1>
-          <button id="login" class="link">已有账号？立即登录</button>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <defs>
+        <g id="person"><circle cx="12" cy="8" r="5"/><path d="M3 21c0-9 18-9 18 0"/></g>
+        <g id="mobile"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M11 19h2"/></g>
+        <g id="mail"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></g>
+        <g id="eye"><path d="M1 12Q12-4 23 12Q12 28 1 12Z"/><circle cx="12" cy="12" r="4"/></g>
+        <g id="doc"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></g>
+        <g id="shield"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/></g>
+        <g id="lock"><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v3"/></g>
+        <g id="help"><path d="M3 13a9 9 0 0 1 18 0m0 3q0 6-9 6"/><rect x="2" y="12" width="4" height="6" rx="1"/><rect x="18" y="12" width="4" height="6" rx="1"/></g>
+      </defs>
+    </svg>
+    {{portalStart}}
+        <div class="cards">
+          <section class="panel">
+            <div class="top">
+              <h1>
+                <a href="../account" aria-label="返回登录">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                </a>
+                个人用户注册
+              </h1>
+              <span id="login">已有账号？ <a class="link" href="../account">立即登录</a></span>
+            </div>
+            <div id="steps">
+              <span aria-current="step"><i>1</i>填写个人信息</span>
+              <hr />
+              <span><i>2</i>填写补充信息</span>
+            </div>
+            <form id="personal" hidden>
+              <div class="field">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#person"/></svg>
+                <input id="real" aria-label="真实姓名" maxlength="10" required pattern=".*\S.*" placeholder="请输入真实姓名" />
+              </div>
+              <div class="field">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mobile"/></svg>
+                <input id="phone" aria-label="手机号码" type="tel" required pattern="1[3-9][0-9]{9}" placeholder="请输入手机号" />
+              </div>
+              <div class="field">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#mail"/></svg>
+                <input id="code" aria-label="短信验证码" required inputmode="numeric" pattern="[0-9]{6}"
+                  maxlength="6" autocomplete="one-time-code" placeholder="请输入短信验证码" />
+                <button type="button" id="send">获取验证码</button>
+              </div>
+              <div id="sendStatus" role="status"></div>
+              <div class="field">
+                <input id="pwd" required aria-label="登录密码" aria-describedby="password-rules"
+                  type="password" autocomplete="new-password" placeholder="请输入登录密码" />
+                <button type="button" id="show" aria-label="显示登录密码" aria-controls="pwd">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#eye"/><path d="M3 3l18 18"/></svg>
+                </button>
+              </div>
+              <div class="field">
+                <input id="again" required aria-label="确认密码" type="password"
+                  autocomplete="new-password" placeholder="请再次输入登录密码" />
+                <button type="button" id="showAgain" aria-label="显示确认密码" aria-controls="again">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#eye"/><path d="M3 3l18 18"/></svg>
+                </button>
+              </div>
+              <button class="primary">下一步</button>
+            </form>
+            <form id="extra" hidden>
+              <div class="documents">
+                <div><label for="kind">证件类型</label>
+                  <select id="kind" required>
+                    <option value="" disabled selected>请选择</option>
+                    <option>居民身份证</option>
+                    <option>护照</option>
+                  </select>
+                </div>
+                <div><label for="number">证件号码</label>
+                  <input id="number" required maxlength="18" placeholder="请输入证件号码" />
+                </div>
+              </div>
+              <div class="agree">
+                <label><input type="checkbox" id="agree" required />同意</label>
+                <button type="button" class="link" id="terms" hidden>《用户协议与隐私政策》</button>
+                <a class="link" id="policy" target="_blank" rel="noopener noreferrer" hidden>《用户协议与隐私政策》</a>
+              </div>
+              <div class="row">
+                <button type="button" id="prev">上一步</button><button class="primary">注册</button>
+              </div>
+            </form>
+            <div id="result" hidden>
+              <strong>✓</strong>
+              <h2></h2>
+              <p></p>
+              <button class="primary" id="enter">立即登录</button>
+            </div>
+            <button type="button" id="retryConfig" class="primary" hidden>重新加载注册配置</button>
+            <div id="error" role="alert"></div>
+          </section>
+          <aside>
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#doc"/></svg>注册说明</h2>
+            <section>
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#person"/></svg>准备个人资料</h3>
+              <p>请准备本人手机号、真实姓名和有效证件号码。注册短信为模拟发送，不会收到真实短信。</p>
+            </section>
+            <section>
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield"/></svg>保障信息安全</h3>
+              <p>姓名及证件信息将加密保存。当前仅校验证件号码格式，无需上传证件照片。</p>
+            </section>
+            <section>
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lock"/></svg><span id="ruleTitle">设置登录密码</span></h3>
+              <ul id="password-rules">
+                <li id="length-rule">6–20 个字符</li>
+                <li id="groups-rule">至少包含两类字符</li>
+                <li id="allowed-rule">仅限大写字母、小写字母、数字和 !@#$%^&amp;*</li>
+              </ul>
+              <p>注册成功后将自动登录公悟侯，请妥善保管您设置的密码。</p>
+            </section>
+            <section>
+              <h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#help"/></svg>需要帮助？</h3>
+              <p>如在注册过程中遇到问题，可联系平台客服咨询。</p>
+              <button class="link" data-support>联系客服</button>
+            </section>
+          </aside>
         </div>
-        <div id="steps">
-          <span><i>1</i>填写个人信息</span>
-          <hr />
-          <span><i>2</i>填写补充信息</span>
-        </div>
-        <form id="personal">
-          <label
-            >真实姓名<input
-              id="real"
-              maxlength="10"
-              required
-              pattern=".*\S.*"
-              placeholder="测试时请使用虚构姓名"
-          /></label>
-          <label
-            >手机号码<input
-              id="phone"
-              type="tel"
-              required
-              pattern="1[3-9][0-9]{9}"
-              maxlength="11"
-              placeholder="请输入 11 位手机号"
-          /></label>
-          <label
-            >测试验证码
-            <div class="row">
-              <input
-                id="code"
-                required
-                inputmode="numeric"
-                pattern="[0-9]{6}"
-                maxlength="6"
-                placeholder="请输入 666666"
-              /></div
-          ></label>
-          <label
-            >登录密码
-            <div class="row">
-              <input
-                id="pwd"
-                required
-                aria-describedby="password-rules"
-                type="password"
-                autocomplete="new-password"
-                placeholder="请输入 6–20 个字符"
-              /><button type="button" class="link" id="show">显示</button>
-            </div></label
-          >
-          <div id="password-rules">
-            <div id="length-rule">6–20 个字符</div>
-            <div id="groups-rule">至少包含两类字符</div>
-            <div id="allowed-rule">仅限大写字母、小写字母、数字和 !@#$%^&amp;*</div>
-          </div>
-          <label
-            >确认密码<input
-              id="again"
-              required
-              type="password"
-              autocomplete="new-password"
-              placeholder="请再次输入登录密码"
-          /></label>
-          <button>下一步</button>
-        </form>
-        <form id="extra" hidden>
-          <label
-            >证件类型<select id="kind">
-              <option>居民身份证</option>
-              <option>护照</option>
-            </select></label
-          >
-          <label
-            >证件号码<input id="number" required maxlength="18" placeholder="请输入证件号码"
-          /></label>
-          <p>仅限虚构证件，无需上传照片。</p>
-          <label class="agree"
-            ><input type="checkbox" id="agree" required />我已阅读并同意<button
-              type="button"
-              class="link"
-              id="terms"
-            >
-              《用户协议与隐私政策》
-            </button></label
-          >
-          <div class="row">
-            <button type="button" class="secondary" id="prev">上一步</button><button>注册</button>
-          </div>
-        </form>
-        <div id="result" hidden>
-          <strong>✓</strong>
-          <h2></h2>
-          <p></p>
-          <button id="enter">立即登录</button>
-        </div>
-        <button type="button" id="retryConfig" hidden>重新加载注册配置</button>
-        <div id="error" role="alert"></div>
-      </section>
-    </main>
-    <dialog>
-      <h2>测试用户协议与隐私政策（test-v1）</h2>
-      <p>
-        仅供验证注册和登录。请使用虚构资料和独立测试密码。测试库保存手机号、密码摘要、加密姓名及证件信息、协议版本与同意时间，随测试库销毁。测试不验证手机归属或真实身份。
-      </p>
-      <form method="dialog"><button>我知道了</button></form>
+    {{portalEnd}}
+    <dialog id="agreement" aria-labelledby="termsTitle">
+      <h2 id="termsTitle">用户协议与隐私政策</h2>
+      <p>模拟协议 test-v1 仅供流程验证。请使用虚构资料和独立密码。系统保存手机号、密码摘要、加密姓名及证件信息、协议版本和同意时间。模拟发送无法核实手机归属或真实身份。</p>
+      <form method="dialog"><button class="primary">我知道了</button></form>
+    </dialog>
+    <dialog id="support" aria-labelledby="supportTitle">
+      <h2 id="supportTitle">注册帮助</h2>
+      <p>在线客服暂未接入。获取验证码后，请在 5 分钟内填写模拟验证码。需要重新获取时，请等待 60 秒。</p>
+      <p>请勿向他人提供密码、验证码或证件号码。</p>
+      <form method="dialog"><button class="primary">返回注册</button></form>
     </dialog>
   </body>
 </html>

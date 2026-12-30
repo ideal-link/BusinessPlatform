@@ -1,3 +1,4 @@
+import { registrationSms } from './sms.ts'
 import { nameTokens } from './name-index.ts'
 import { createDecipheriv, createCipheriv, createHmac, randomBytes } from 'node:crypto'
 import { z } from 'zod'
@@ -37,37 +38,48 @@ const submission = z.strictObject({
   kind: z.enum(['居民身份证', '护照']),
   number: z.string().max(18),
   agreed: z.literal(true),
-  agreementVersion: z.literal('test-v1'),
+  agreementVersion: z.string().min(1).max(80),
 })
 
-// No SMS provider yet. Never enable the fixed code on a deployed account site.
-export function registration(store: Accounts, tenant: string, external?: string) {
+function registrationTerms() {
+  const agreementUrl = process.env.BP_REGISTER_TERMS_URL?.trim()
+  const agreementVersion = process.env.BP_REGISTER_TERMS_VERSION?.trim()
+  if (!agreementUrl && !agreementVersion) return { agreementVersion: 'test-v1' }
+  if (!agreementUrl || !URL.canParse(agreementUrl) || !agreementVersion ||
+      agreementVersion === 'test-v1' || agreementVersion.length > 80) return
+  const url = new URL(agreementUrl)
+  if (url.protocol !== 'https:' || url.username || url.password) return
+  return { agreementVersion, agreementUrl: url.href }
+}
+
+export function registration(store: Accounts, tenant: string) {
   const key = Buffer.from(process.env.BP_DOCUMENT_KEY ?? '', 'base64')
-  if (
-    external ||
-    process.env.NODE_ENV !== 'test' ||
-    process.env.BP_REGISTER_MODE !== 'fixed' ||
-    !tenant.startsWith('check') ||
-    key.length !== 32
-  )
-    return
+  const terms = registrationTerms()
+  if (key.length !== 32 || !terms) return
+  const sms = registrationSms(store)
   const binding = (login: string) =>
     createHmac('sha256', key)
-      .update(JSON.stringify(['registration', tenant, login]))
+      .update(JSON.stringify(['registration', tenant, login, terms.agreementVersion]))
       .digest('hex')
   return {
-    config: { enabled: true, preview: false, agreementVersion: 'test-v1' },
+    config: { enabled: true, preview: false, fixed: true, ...terms },
+    async send(body: unknown, ip: string) {
+      const data = z.strictObject({ phone }).parse(body)
+      return sms.send(ip, binding(data.phone))
+    },
     async verify(body: unknown, ip: string) {
       const { phone, code } = verification.parse(body)
-      store.limitRegistration(ip, binding(phone))
-      if (code !== '666666') throw new AccountError(400, '验证码错误')
+      const id = binding(phone)
+      store.limitRegistration(ip, id)
+      sms.consume(id, code)
       const grant = randomBytes(32).toString('base64url')
-      await store.issueGrant(binding(phone), grant)
+      await store.issueGrant(id, grant)
       return { grant }
     },
     async register(body: unknown) {
       const { phone, password, name, kind, number, grant, agreementVersion } =
         submission.parse(body)
+      if (agreementVersion !== terms.agreementVersion) throw new AccountError(400, '协议已更新，请刷新后重新确认')
       if (!(kind === '居民身份证' ? card(number) : /^[A-Z0-9]{5,18}$/.test(number)))
         throw new AccountError(400, '请检查证件号码')
       const iv = randomBytes(12)
