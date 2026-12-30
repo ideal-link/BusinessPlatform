@@ -1,5 +1,7 @@
 # 业务平台架构与接口
 
+先读[架构知识库](architecture/overview.md)了解设计依据、现状与边界。评审变更时对照[数据模型](architecture/data-model.md)和[审核规范](architecture/review.md)。
+
 [返回首页](../README.md) · [图文演示](demo.md) · [运行与升级](operations.md) · [SDK 接入说明](../packages/database/docs/sdk.md)
 
 当前采用 NestJS 模块化单体。浏览器和本机脚本共用同一套业务逻辑。模块间在进程内调用。联调时连接 PostgreSQL，快速演示仍可用 SQLite WASM。两条路径都使用 ObjectStack，详见[数据库选择与迁移](postgres.md)。

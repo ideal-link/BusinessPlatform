@@ -61,6 +61,8 @@ V3 把同一张消息表映射为发送、接收和首次阅读三个只读数�
 
 | 我想做什么 | 入口 |
 | --- | --- |
+| 理解产品原则、数据模型和长期技术选择 | [架构知识库](docs/architecture/overview.md) · [决策记录](docs/architecture/decisions/README.md) |
+| 开发或审核 PR、设置 LoopForge 审核 Agent | [开发入口](AGENTS.md) · [审核规范](docs/architecture/review.md) · [角色指令](docs/architecture/loopforge-review.md) |
 | 新建数组、设置岗位授权、演示换人交接 | [图文演示与验收](docs/demo.md) |
 | 在 LoopForge 分项目开发、设置模块权限和回归检查 | [分项目开发指南](docs/loopforge.md) |
 | 开发模块、替换数据适配器、订阅事件 | [架构与接口](docs/architecture.md) |
