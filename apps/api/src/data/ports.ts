@@ -89,6 +89,7 @@ export interface AccountTransactions {
 }
 export interface PlatformOptions {
   accountTransactions?: AccountTransactions
+  accountCommands?: { owner: string; commands: import('./account-commands.ts').AccountCommands }
   postgres?: PostgresOptions
   adapter?: DataAdapter
   subscribers?: Readonly<Record<string, EventHandler>>

@@ -1,3 +1,4 @@
+import { personalRoutes, personalPrefix, personalInput, type PersonalPortal } from './personal.ts'
 import { registration } from './registration/service.ts'
 import { createSites, readCookie } from './sites.ts'
 import { readFile } from 'node:fs/promises'
@@ -74,7 +75,9 @@ export async function installAccounts(
   external?: string,
   menus?: SiteMenus,
   sendCode?: SendCode,
+  portal?: PersonalPortal,
 ) {
+  const { routes: personalActions, deployed, assets } = personalRoutes(portal)
   const sites = createSites(external)
   try {
     await store.ready()
@@ -239,6 +242,9 @@ export async function installAccounts(
     if (user.must_change) return page ? res.redirect('/account') : denied()
     if (route.startsWith('/auth/') && !user.owner) return denied()
     if (page) {
+      if (!satellite && deployed &&
+        ((route === '/' && req.url === '/?personal') ||
+         (route === '/assets/:file' && assets.has(req.url)))) return
       const path = app ? '/' + app : req.url.split('?')[0]
       const allowed =
         path === '/platform' || path.startsWith('/platform/')
@@ -251,6 +257,14 @@ export async function installAccounts(
   })
   server.addHook('preValidation', async (req, res) => {
     if (req.method === 'POST' && req.routeOptions.url?.startsWith('/api')) {
+      const path = req.routeOptions.url
+      if (path.startsWith(personalPrefix)) {
+        const site = sites.identify(req)
+        if (!personalActions.has(path) || req.url !== path ||
+            (site?.app && site.app !== 'enterprise') || !personalInput(req.body))
+          return res.code(403).send({ error: 'PERSONAL_FORBIDDEN' })
+        return
+      }
       if (iam) {
         const body = req.body as { op?: string; input?: { op?: string } }
         if (!body || typeof body !== 'object' || Array.isArray(body))
@@ -326,6 +340,20 @@ export async function installAccounts(
       },
     })
   }
+  for (const [path, { purpose, handle }] of personalActions) {
+    endpoint('POST', path, async (req) => {
+      const user = current.get(req)
+      const site = sites.identify(req)
+      if (!user || !site || !personalInput(req.body)) throw new AccountError(403, '拒绝访问')
+      const body = req.body
+      return portal!.authority.person(requestIds(req), site.origin, user.user_id, user.revision,
+        purpose, async () => {
+          const now = await store.session(token(req))
+          if (!now || now.must_change || now.user_id !== user.user_id || now.revision !== user.revision)
+            throw new AccountError(401, '请重新登录')
+        }, grant => handle(grant, body))
+    })
+  }
   if (sites.origins && !iam) {
     endpoint('GET', '/auth/authorize', async (req, res) => {
       if (sites.identify(req)?.app !== 'enterprise') return res.code(403).send()
@@ -383,6 +411,7 @@ export async function installAccounts(
     const posts = user.employee ? actors(await org()).filter((a) => a.userId === user.employee) : []
     return {
       login: user.login,
+      personal: deployed && (!sites.identify(req)?.app || sites.identify(req)?.app === 'enterprise') || undefined,
       owner: user.owner,
       roles: iam ? user.roles.filter((role) => role === 'admin') : user.roles,
       applications: iam ? await iam.applications(user.user_id) : undefined,
