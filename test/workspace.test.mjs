@@ -4,6 +4,7 @@ import { readFile, readdir, realpath } from 'node:fs/promises'
 import { resolve, relative, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
+import './review-context.test.mjs'
 
 async function manifest(folder) {
   return JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))

@@ -1,5 +1,7 @@
 # 在 LoopForge 分项目开发
 
+评审角色可使用[五项目审核指令](architecture/loopforge-review.md)。[审核规范](architecture/review.md)说明如何从可信目标提交加载规则和计算影响范围。规则注入、模块授权、CI 与人工批准分别核验。
+
 [返回首页](../README.md) · [模块接口](architecture.md) · [统一账号](accounts.md) · [数据库与测试](postgres.md)
 
 五个研发项目共用一个仓库和一个 NestJS 应用。每个项目都配置下表的 **13 个模块**。工作目录用于定位代码，模块路径决定可写范围，依赖关系决定回归范围。开发者可以在同一任务分支提交本项目的页面、接口、契约和测试。
