@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { plain } from '../units.mjs';
 import { registry, systemFields, validateValue } from './model.mjs';
 import { capture } from './mapping.mjs';
+import { scopedTransaction } from './transaction.mjs';
 import { recordChanges } from './history.mjs';
 import { reconcile } from './migrations.mjs';
 
-function validate(spec, values, mode) {
+export function validate(spec, values, mode) {
   assert.ok(plain(values), 'INVALID_MODEL_VALUES');
   const keys = Object.keys(values);
   if (mode === 'create')
@@ -25,16 +26,26 @@ function validate(spec, values, mode) {
   return values;
 }
 
+export function repository(call) {
+  return Object.freeze({
+    create: (values) => call('create', { values }),
+    list: (where, page) => call('list', { where, page }),
+    update: (id, where, values) => call('update', { id, where, values }),
+  });
+}
+
 // A capability binds a registered object identity and its on-disk module.
 // No table names, SQL expressions or DDL flow through the request API.
 export async function openModels(knex, schemas, tenant, session, clock, activePosts, digest) {
   const catalog = registry(schemas.models);
   await knex.transaction((tx) => reconcile(tx, catalog, tenant, schemas.mode));
-  return async (actor, owner, model, op, input) => {
+  async function run(connection, actor, owner, model, op, input) {
     const spec = catalog.get(model);
     assert.ok(spec && owner === spec.owner, 'MODEL_FORBIDDEN');
     const access = session(actor);
     const { identity } = access;
+    // History and model writes must share the caller's transaction, if present.
+    const atomic = (work) => (connection === knex ? knex.transaction(work) : work(connection));
     const { table } = spec;
     const now = clock().toISOString();
     const row = { organization_id: tenant };
@@ -50,9 +61,9 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
         created_at: now,
         updated_at: now,
       };
-      if (!spec.reporting) await knex(table).insert(record);
+      if (!spec.reporting) await connection(table).insert(record);
       else
-        await knex.transaction(async (tx) => {
+        await atomic(async (tx) => {
           await tx(table).insert(record);
           await recordChanges(tx, spec, access, null, record, digest);
         });
@@ -69,7 +80,7 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
           offset >= 0,
         'INVALID_PAGE',
       );
-      return knex(table)
+      return connection(table)
         .select([...systemFields, ...Object.keys(spec.fields)])
         .where(where)
         .orderBy('created_at', 'desc')
@@ -95,8 +106,8 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
     }
     const match = { ...where, id: input.id };
     const patch = { ...changes, ...captured, updated_at: now };
-    if (!spec.reporting) return (await knex(table).where(match).update(patch)) === 1;
-    return knex.transaction(async (tx) => {
+    if (!spec.reporting) return (await connection(table).where(match).update(patch)) === 1;
+    return atomic(async (tx) => {
       const read = tx(table).where(match);
       if (tx.client.config.client === 'pg') read.forUpdate();
       const before = await read.first();
@@ -106,5 +117,27 @@ export async function openModels(knex, schemas, tenant, session, clock, activePo
       await recordChanges(tx, spec, access, before, { ...before, ...patch }, digest);
       return true;
     });
+  }
+  return {
+    operation: (...args) => run(knex, ...args),
+    transaction(actor, owner, work) {
+      session(actor);
+      return knex.transaction((tx) =>
+        scopedTransaction(
+          (dispatch) => ({
+            model: (model) =>
+              repository((op, input) => {
+                const values = structuredClone(input);
+                return dispatch(async () => {
+                  const result = await run(tx, actor, owner, model, op, values);
+                  if (op === 'update') assert.ok(result, 'TRANSITION_REJECTED');
+                  return result;
+                });
+              }),
+          }),
+          work,
+        ),
+      );
+    },
   };
 }

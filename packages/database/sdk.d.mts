@@ -223,6 +223,7 @@ export type ModuleAction = {
   >;
 };
 export interface Client {
+  transaction<T>(owner: string, work: TransactionWork<T>): Promise<T>;
   moduleHistory(query: ModuleHistoryQuery): Promise<Page<ModuleAction>>;
   model(owner: string, model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
   directory(): {
@@ -468,3 +469,47 @@ export function openDatabase(
     resume?: boolean;
   },
 ): Promise<Database>;
+
+export type TransactionWork<T> = (tx: {
+  model(model: import('./schema.mjs').Model): import('./schema.mjs').Repository;
+}) => Promise<T>;
+
+export interface RegistryRepository {
+  create(values: import('./schema.mjs').Values): Promise<string>;
+  get(id: string): Promise<import('./schema.mjs').ModelRow>;
+  update(
+    id: string,
+    where: import('./schema.mjs').Values,
+    values: import('./schema.mjs').Values,
+  ): Promise<void>;
+}
+export interface RegistryModels {
+  model(definition: import('./schema.mjs').Model): RegistryRepository;
+}
+export type TenantGrant = { tenant: string; companyId: string; subjectKey: string };
+export interface NewTenant {
+  readonly tenant: string;
+  readonly companyId: string;
+  initOrganization(organization: Organization): Promise<void>;
+}
+export interface RegistryTransaction extends RegistryModels {
+  /** Requires a trusted grant and a request ID. Initialize before returning. */
+  createTenant(): Promise<NewTenant>;
+}
+export type RegistryCommand<I extends object> = { requestId: string; input: I };
+export type RegistryWork<I extends object, T> = (tx: RegistryTransaction, input: I) => Promise<T>;
+export interface RegistryClient extends RegistryModels {
+  transaction<T>(work: (tx: RegistryModels) => Promise<T>): Promise<T>;
+  transaction<I extends object, T>(command: RegistryCommand<I>, work: RegistryWork<I,T>): Promise<T>;
+}
+export interface TenantRegistry {
+  bind(identity: { owner: string; accountId: string; tenantGrant?: TenantGrant }): RegistryClient;
+  close(): Promise<void>;
+}
+export function openTenantRegistry(
+  options: import('./schema.mjs').SchemaTarget & {
+    models: Array<import('./schema.mjs').Registration & { principal: string; expiresAt?: string }>;
+    tenantModels?: import('./schema.mjs').Registration[];
+    mode?: 'verify' | 'apply';
+  },
+): Promise<TenantRegistry>;

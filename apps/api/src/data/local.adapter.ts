@@ -1,8 +1,8 @@
 import { discoverModels } from './discovery.ts'
-import type { Client } from '@ideal-link/database'
+import type { Client, TransactionWork } from '@ideal-link/database'
 import type { Model } from '@ideal-link/database/schema'
 export { defineModel, field, manageSchemas } from '@ideal-link/database/schema'
-export { migrateSqlite } from '@ideal-link/database'
+export { migrateSqlite, openTenantRegistry } from '@ideal-link/database'
 import { manageSchemas } from '@ideal-link/database/schema'
 import { openDatabase } from '@ideal-link/database'
 import type { Database, ResourceScope } from '@ideal-link/database'
@@ -41,6 +41,11 @@ export class LocalDataAdapter extends DataAdapter {
   }
   private handle?: Database
   private readonly clients = new WeakMap<PostData, Client>()
+  transaction<T>(client: PostData, owner: string, work: TransactionWork<T>) {
+    const bound = this.clients.get(client)
+    assert(bound, 'UNKNOWN_MODEL_CLIENT')
+    return bound.transaction(owner, work)
+  }
   repository(client: PostData, owner: string, model: Model) {
     const bound = this.clients.get(client)
     assert(bound, 'UNKNOWN_MODEL_CLIENT')

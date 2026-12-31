@@ -5,6 +5,7 @@ import { resolve, relative, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import './account-entry.test.mjs'
 import test from 'node:test'
+import './review-context.test.mjs'
 
 async function manifest(folder) {
   return JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
@@ -104,4 +105,107 @@ test('切换启动目录仍定位原有 var 和企业前端构建结果，支持
     const index = await readFile(resolve(webDirectory, 'index.html'), 'utf8')
     assert.match(index, /src="\/assets\/[^"]+\.js"/)
   }
+})
+
+test('业务模块可以在当前岗位下自定义事务，模块归属与登录身份由服务端绑定', async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { LocalDataAdapter } = await import('../apps/api/build/src/data/local.adapter.js')
+  const { FeatureDataModule, ModuleData } = await import(
+    '../apps/api/build/src/data/data.module.js'
+  )
+  const { default: Message } = await import(
+    '../apps/api/build/src/modules/enterprise/messages/schemas/message.schema.js'
+  )
+  const adapter = new LocalDataAdapter()
+  const dir = await mkdtemp(resolve(tmpdir(), 'module-tx-'))
+  t.after(async () => {
+    await adapter.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  await adapter.open(dir)
+  const client = await adapter.post({
+    tenantId: adapter.tenantId,
+    companyId: adapter.companyId,
+    userId: 'lin',
+    postId: 'buyer',
+    requestId: 'transaction',
+    traceId: 'test',
+  })
+  function feature(name, accounts = null) {
+    const url = pathToFileURL(
+      resolve('apps/api/build/src/modules/enterprise', name, name + '.module.js'),
+    )
+    const module = FeatureDataModule.forFeature(url.href)
+    return module.providers
+      .find((item) => item.provide === ModuleData)
+      .useFactory(adapter, accounts)
+  }
+  const data = feature('messages')
+  const list = (tx) => tx.model(Message).list({})
+  const command = { requestId: 'example', input: { value: 1 } }
+  await assert.rejects(data.accountTransaction(command, list), /ACCOUNT_TRANSACTIONS_DISABLED/)
+  const { openTenantRegistry } = await import('../packages/database/sdk.mjs')
+  const { defineModel, field } = await import('../packages/database/schema.mjs')
+  const pending = defineModel({
+    name: 'pending',
+    classification: { kind: 'private', reason: 'Account-only pending data' },
+    versions: [{ version: 1, add: { handler: field.text(), value: field.integer() } }],
+  })
+  const registry = await openTenantRegistry({
+    directory: dir,
+    tenant: 'registry',
+    mode: 'apply',
+    models: [{ owner: 'enterprise.messages', model: pending, principal: 'handler' }],
+  })
+  t.after(() => registry.close())
+  let allowed = true
+  const accounts = {
+    registry,
+    async authorize(owner, requestId) {
+      assert.equal(owner, 'enterprise.messages')
+      assert.equal(requestId, 'example')
+      assert.ok(allowed, 'NOT_AUTHORIZED')
+      return { accountId: 'current' }
+    },
+  }
+  const featureData = feature('messages', accounts)
+  const add = async (tx, input) =>
+    tx.model(pending).create({ handler: 'current', value: input.value })
+  await assert.rejects(
+    featureData.accountTransaction(
+      { ...command, tenantGrant: { tenant: 'injected' } },
+      async (tx) => tx.createTenant(),
+    ),
+    /TENANT_CREATION_FORBIDDEN/,
+  )
+  const id = await featureData.accountTransaction(command, add)
+  assert.equal(await featureData.accountTransaction(command, add), id)
+  const records = registry.bind({ owner: 'enterprise.messages', accountId: 'current' })
+  assert.equal((await records.model(pending).get(id)).created_by, 'current')
+  allowed = false
+  await assert.rejects(featureData.accountTransaction(command, add), /NOT_AUTHORIZED/)
+  assert.throws(() => data.transaction({ ...client }, list), /UNKNOWN_MODEL_CLIENT/)
+  await assert.rejects(feature('other').transaction(client, list), /MODEL_FORBIDDEN/)
+  const message = {
+    request_id: 'request',
+    sender_name: 'Sender',
+    recipient: 'wang',
+    recipient_name: 'Recipient',
+    title: 'Title',
+    priority: 'normal',
+    body: 'Body',
+  }
+  await assert.rejects(
+    data.transaction(client, async (tx) => {
+      await tx.model(Message).create(message)
+      throw new Error('BUSINESS_ABORT')
+    }),
+    /BUSINESS_ABORT/,
+  )
+  assert.deepEqual(await data.model(client, Message).list({}), [])
+  const row = await data.transaction(client, (tx) => tx.model(Message).create(message))
+  assert.equal(row.created_by, 'lin')
+  assert.equal(row.created_post, 'buyer')
+  assert.equal((await data.transaction(client, list))[0].id, row.id)
 })

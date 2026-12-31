@@ -49,6 +49,7 @@ try {
           '1',
         )
         run(['--test', 'apps/api/build/test/accounts.test.js'], '0')
+        run(['--test', 'test/public-commands.mjs', 'test/personal-access.mjs'], '0')
         run(
           [
             '--test',
