@@ -1,28 +1,16 @@
 const $ = (s) => document.querySelector(s),
   root = $('#app'),
   box = $('dialog')
-const site = location.pathname.split('/').at(-1)
-if (site !== 'platform' && site !== 'product') throw Error('站点不匹配')
-const title = site === 'platform' ? '共效社管理后台' : '公悟侯管理后台'
-const diamonds = 'M0 6.5 6.5 0 13 6.5 6.5 13Z M13 6.5 19.5 0 26 6.5 19.5 13Z M26 6.5 32.5 0 39 6.5 32.5 13Z'
-const logo = site === 'product'
-  ? $('#product-brand').innerHTML
-  : `<span class="brand" role="img" aria-label="共效社">
-      <svg aria-hidden="true" viewBox="0 0 52 35" fill="#258530">
-        <path d="${diamonds}"/>
-        <path d="${diamonds}" transform="translate(6.5 11)" fill="#1e4691"/>
-        <path d="${diamonds}" transform="translate(13 22)"/>
-      </svg>
-      <span>共效社<small>GONG XIAO SHE</small></span>
-    </span>`
-const icon = (body) =>
-  `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+const brand = $('#site-brand')
+const { site, title } = brand.dataset
+if (!site || location.pathname.split('/').at(-1) !== site) throw Error('站点不匹配')
 function loginCard(body) {
   document.title = title + '登录'
-  root.innerHTML = `<div class="login-page ${site}">
-    <section class="login">${logo}<h1>${title}</h1>${body}</section>
-  </div>`
+  root.replaceChildren($('#site-login').content.cloneNode(true))
+  $('.login').prepend(brand.content.cloneNode(true))
+  $('.login h1').textContent = title
+  if (body) $('.login').insertAdjacentHTML('beforeend', body)
+  else $('.login').append($('#login-form').content.cloneNode(true))
 }
 const esc = (x) =>
   String(x ?? '')
@@ -54,7 +42,8 @@ const clip = (text) =>
   '<span class="ellipsis" title="' + esc(text) + '">' + esc(text || '—') + '</span>'
 function adminBadge(account, detail = false) {
   if (account.isSuperAdmin === true) {
-    const note = '由共效社指定，无需角色，拥有本站全部已开放权限及后续新增权限。仅共效社可更换。'
+    const issuer = esc(account.by)
+    const note = '由' + issuer + '指定，无需角色，拥有本站全部已开放权限及后续新增权限。仅' + issuer + '可更换。'
     return '<span class="initial-admin super-admin" title="' + note + '">超级管理员</span>' +
       (detail ? '\n' + note : '')
   }
@@ -131,27 +120,13 @@ function login(message = '', retry) {
       retryTimer = setTimeout(() => button.click(), 5000)
     return
   }
-  loginCard(`<form>
-    <label for="login-id">账号</label>
-    <div class="fieldbox">
-      ${icon('<rect x="5.5" y="2" width="13" height="20" rx="2.5"/><path d="M11 18.5h2"/>')}
-      <input id="login-id" required autocomplete="username" placeholder="请输入手机号或初始账号">
-    </div>
-    <label for="login-secret">密码</label>
-    <div class="fieldbox">
-      ${icon('<rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/>')}
-      <input id="login-secret" required type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="128">
-      <button type="button" class="eye" aria-label="显示密码">
-        ${icon('<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/>')}
-      </button>
-    </div>
-    <div class="feedback ${message === '已退出当前后台' ? '' : 'error'}" role="alert">${esc(message)}</div>
-    <button class="primary" type="submit">登录</button>
-  </form>`)
+  loginCard()
   const secret = $('#login-secret')
   const eye = $('.eye')
   const button = $('.login .primary')
   const feedback = $('.feedback')
+  feedback.textContent = message
+  feedback.classList.toggle('error', message !== '已退出当前后台')
   function reveal(show) {
     secret.type = show ? 'text' : 'password'
     eye.setAttribute('aria-label', show ? '隐藏密码' : '显示密码')
@@ -297,15 +272,14 @@ function shell(s) {
   }
   history.replaceState(null, '', '#' + menu)
   document.title = title
-  root.innerHTML =
-    '<header>' +
-    logo +
-    '<strong>管理后台</strong>' +
-    btn('messages', '我的消息') +
-    btn('profile', '登录人：' + s.me.name) +
-    '</header><nav aria-label="后台菜单">' +
-    visible.map((m) => btn('nav-' + m.id, m.label, menu === m.id ? 'selected' : '')).join('') +
-    '</nav><main></main>'
+  root.replaceChildren($('#site-home').content.cloneNode(true))
+  $('header').prepend(brand.content.cloneNode(true))
+  $('header').insertAdjacentHTML('beforeend',
+    btn('messages', '我的消息') + btn('profile', '登录人：' + s.me.name),
+  )
+  $('nav').innerHTML = visible
+    .map((m) => btn('nav-' + m.id, m.label, menu === m.id ? 'selected' : ''))
+    .join('')
   $('nav .selected').setAttribute('aria-current', 'page')
   $('nav .selected').scrollIntoView({ block: 'nearest' })
   if (menu === 'account' || menu === 'role') return true
@@ -379,7 +353,7 @@ async function refresh(poll = false) {
         (data.current ? display(data.current) : '—') + '</td><td>' +
         (data.allowed ? btn('designate', data.current ? '编辑' : '开通') : '只读') +
         '</td></tr></tbody></table></div>' +
-        '<p class="muted">每个服务前端仅有一名超级管理员，拥有本站全部权限。仅共效社可更换。</p>'
+        '<p class="muted">每个服务前端仅有一名超级管理员，拥有本站全部权限。仅本站可更换。</p>'
       return
     }
     if (!data.rows.length && page > 1) {
@@ -390,6 +364,7 @@ async function refresh(poll = false) {
     const a = menu === 'account',
       edit = can(menu + '.edit'),
       del = can(menu + '.delete')
+    const mayEdit = (r) => edit && !r.isSuperAdmin && (a || r.rights.every((k) => state.catalog.includes(k)))
     const cols = a
       ? '序号 账号 姓名 角色 创建人 创建时间 状态 操作'
       : '序号 角色 权限 描述 关联账号数量 状态 操作'
@@ -432,12 +407,12 @@ async function refresh(poll = false) {
                 (can('account.view') ? btn('members', r.count) : r.count) +
                 '</td>') +
             '<td>' +
-            statusLabel(r, edit) +
+            statusLabel(r, (edit && r.enabled) || mayEdit(r)) +
             '</td><td>' +
             (a ? btn('detail', '查看') : '') +
-            (edit && !r.isSuperAdmin ? btn('edit', '编辑') : '') +
+            (mayEdit(r) ? btn('edit', '编辑') : '') +
             (del && !r.isSuperAdmin ? btn('delete', '删除') : '') +
-            (!a && !edit && !del ? '—' : '') +
+            (!a && !mayEdit(r) && !del ? '—' : '') +
             '</td></tr>',
         )
         .join('') +
@@ -647,7 +622,7 @@ async function accountForm(r, service) {
   let { users, roles = [], more } = await api(lookup)
   if (request !== seq) return
   const active = roles.some((x) => x.id === r?.role)
-  const current = r && !active ? (r.role ? esc(r.roleName) + '（已禁用）' : '未分配') : '请选择'
+  const current = r && !active ? (r.role ? esc(r.roleName) + '（当前不可分配）' : '未分配') : '请选择'
   const user = r
     ? '<span>' + display(r.profile) + '</span>'
     : '<select required id="user"><option value="">请选择已注册用户</option>' +

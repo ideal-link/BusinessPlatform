@@ -1,5 +1,6 @@
 'use strict'
 const el = (id) => document.getElementById(id)
+const siteLabels = { platform: '共效社管理后台', product: '公悟侯管理后台' }
 const labels = {
   admin: '企业管理员',
   'platform-admin': '共效社管理员',
@@ -71,7 +72,7 @@ function button(title, fn) {
 function portal(url, title) {
   const a = document.createElement('a')
   a.href = url
-  a.textContent = title
+  a.textContent = title === '公务侯管理平台' ? siteLabels.product : title
   el('portals').append(a)
 }
 async function loadSignup() {
@@ -146,13 +147,14 @@ async function openAccount() {
     independentSites && role.endsWith('-admin')
       ? me.applications.includes(role.slice(0, -6))
       : me.roles.includes(role)
-  const siteLabels = { platform: '共效社管理后台', product: '公悟侯管理后台' }
   if (has('platform-admin')) portal(me.origins?.platform || '/platform/', siteLabels.platform)
-  if (has('product-admin')) portal(me.origins?.product || '/product/', siteLabels.product)
+  if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
+  if (me.personal === true) portal('/?personal', '个人中心')
   if (has('admin') || me.posts.length) portal('/', '企业工作台')
   text(
     'roles',
     [
+      ...(me.personal === true ? ['个人中心'] : []),
       ...(me.applications || []).map((k) => siteLabels[k]),
       ...me.roles.map((k) => labels[k]),
       ...me.posts.map((p) => p.name + ' · ' + p.post),

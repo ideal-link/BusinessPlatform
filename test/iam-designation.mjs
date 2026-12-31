@@ -62,13 +62,11 @@ test('指定管理员的授权范围、只读保护、换人撤权、重试及�
   const first = { ...command(a.id, 0), alias: 'sitefirst' }
   await assert.rejects(configure(first), { code: 403 })
   const [{ id, name, rights }] = (await source('roles')).rows
-  await source('role.edit', {
-    id,
-    name,
-    rights: [...rights, 'frontend.view', 'frontend.edit'],
-    count: 1,
-    version: 1,
-  })
+  await assert.rejects(
+    source('role.edit', { id, name, rights: [...rights, 'frontend.view'], count: 1, version: 1 }),
+    { code: 403 },
+  )
+  await iam.provision(me.account, 1, ['frontend.view', 'frontend.edit'])
   assert.equal((await source('frontends')).allowed, false)
   await assert.rejects(source('candidates'), { code: 403 })
   await assert.rejects(source(first.action, first), { code: 403 })
@@ -87,7 +85,10 @@ test('指定管理员的授权范围、只读保护、换人撤权、重试及�
   assert.equal(admin.by, '共效社')
   assert.equal(admin.role, null)
   assert.equal((await product('roles')).total, 0)
-  await product('role.create', { name: '超级管理员', rights })
+  const superSession = await product('session')
+  assert.ok(superSession.catalog.includes('resource.grant'))
+  assert.deepEqual(superSession.catalog, superSession.rights)
+  await product('role.create', { name: '超级管理员', rights: superSession.catalog })
   const [role] = (await product('roles')).rows
   await product('account.create', { id: b.id, role: role.id })
   const ordinary = (await product('accounts', { q: b.phone })).rows[0]
@@ -163,4 +164,68 @@ test('指定管理员的授权范围、只读保护、换人撤权、重试及�
   assert.equal(audit.rows.length, 1)
   assert.equal(audit.rows[0].actor, a.id)
   assert.deepEqual(audit.rows[0].detail.result, result)
+
+  await t.test('管理员不能通过角色、启用或账号改派扩大授权范围', async () => {
+    const roleRights = ['role.view', 'role.edit']
+    const accountRights = ['account.view', 'account.edit']
+    const create = async (name, rights) => {
+      await source('role.create', { name, rights })
+      return (await source('roles')).rows.find((r) => r.name === name)
+    }
+    const editor = await create('角色编辑', roleRights)
+    const assigner = await create('账号编辑', accountRights)
+    const disabled = await create('停用角色', ['frontend.view'])
+    await source('role.status', { id: disabled.id, enabled: false, count: 0, version: 1 })
+    await source('account.create', { id: b.id, role: editor.id })
+    const limitedToken = await login('platform', b.phone)
+    const limited = (action, data = {}) => iam.run('platform', limitedToken, { action, ...data })
+    const prior = await limited('session')
+    assert.deepEqual(prior.catalog, roleRights)
+    assert.deepEqual(prior.menus.map((m) => m.id), ['role'])
+    assert.deepEqual(Object.keys(prior.menus[0].actions), ['view', 'edit'])
+    const denied = (action, data) => assert.rejects(limited(action, data), { code: 403 })
+    for (const extra of ['account.view', 'resource.view', 'frontend.view']) {
+      const rights = [...roleRights, extra]
+      await denied('role.create', { name: '越权', rights })
+      await denied('role.edit', { id: editor.id, name: editor.name, rights, count: 1, version: 1 })
+    }
+    await denied('role.status', { id: disabled.id, enabled: true, count: 0, version: 2 })
+    assert.deepEqual(await limited('session'), prior)
+    const roles = (await source('roles')).rows
+    assert.equal(roles.find((r) => r.id === disabled.id).enabled, false)
+    assert.equal(roles.find((r) => r.id === editor.id).version, 1)
+    assert.ok(!roles.some((r) => r.name === '越权'))
+    await limited('role.create', { name: '授权范围内', rights: ['role.view'] })
+    await source('account.assign', { id: prior.me.account, role: assigner.id, version: 1 })
+    await source('account.create', { id: c.id, role: id })
+    const [higher] = (await source('accounts', { q: c.phone })).rows
+    await assert.rejects(
+      iam.provision(me.account, (await source('session')).version, ['resource.view']),
+      /独立角色/,
+    )
+    await source('account.status', { id: higher.id, version: 1, enabled: false })
+    await denied('account.status', { id: higher.id, version: 2, enabled: true })
+    assert.equal((await source('accounts', { q: c.phone })).rows[0].enabled, false)
+    await source('account.delete', { id: higher.id, version: 2 })
+    const current = await limited('session')
+    assert.deepEqual(current.rights.sort(), accountRights.slice().sort())
+    assert.deepEqual(current.catalog, [])
+    assert.deepEqual((await limited('choices')).roles.map((r) => r.id), [assigner.id])
+    await denied('account.assign', { id: prior.me.account, role: id, version: 2 })
+    await denied('account.create', { id: c.id, role: id })
+    assert.equal((await limited('session')).version, current.version)
+    assert.equal((await source('accounts', { q: b.phone })).rows[0].role, assigner.id)
+    assert.equal((await source('accounts', { q: c.phone })).total, 0)
+    const rejected = await store.transaction((db, scope) =>
+      db.query(
+        "SELECT action FROM bp_auth.site_event WHERE tenant=$1 AND site='platform' AND actor=$2 AND action LIKE '%.denied' ORDER BY action",
+        [scope, b.id],
+      ),
+    )
+    assert.deepEqual(rejected.rows.map((r) => r.action), [
+      'account.assign.denied', 'account.create.denied', 'account.status.denied',
+      ...Array(3).fill('role.create.denied'), ...Array(3).fill('role.edit.denied'),
+      'role.status.denied',
+    ])
+  })
 })

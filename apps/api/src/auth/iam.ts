@@ -1,4 +1,10 @@
-import type { SiteDesignation, SiteDesignationResult } from '@ideal-link/contracts/shared'
+import {
+  adminSites,
+  type SiteDesignation,
+  type SiteDesignationResult,
+  type SiteSession,
+  type SiteFrontend,
+} from '@ideal-link/contracts/shared'
 import {
   configuredAuthority,
   designation,
@@ -107,6 +113,7 @@ type Principal = User & {
   isSuperAdmin: boolean
   account: string
   roleName: string
+  roleId: string | null
   rights: string[]
   active: boolean
 }
@@ -144,6 +151,20 @@ function effective(catalog: string[], user?: Principal) {
   )
 }
 
+function withinScope(grants: string[], requested: string[]) {
+  return requested.every((key) => grants.includes(key))
+}
+
+function validateRights(catalog: string[], requested?: string[]) {
+  const rights = [...new Set(requested)]
+  if (
+    !requested ||
+    rights.some((k) => !catalog.includes(k) || !rights.includes(k.split('.')[0] + '.view'))
+  )
+    fail('权限项或查看依赖无效', 400)
+  return rights
+}
+
 // One instance per transaction. SQL identifiers and expressions below are local
 // constants. All request values, including tenant and site, are parameters.
 class SiteStore {
@@ -166,7 +187,7 @@ class SiteStore {
   async principal(by: 'user' | 'account', id: string) {
     return (
       await this.rows<Principal>(
-        `SELECT ${identity},a.id AS account,r.name AS "roleName",
+        `SELECT ${identity},a.id AS account,r.id AS "roleId",r.name AS "roleName",
     coalesce(a.id=policy.super_account,false) AS "isSuperAdmin",
     (${valid} AND a.enabled AND (a.id=policy.super_account OR r.enabled)) AS active, ${permissions} AS rights
     ${membership} WHERE a.tenant=$1 AND a.site=$2 AND ${by === 'user' ? 'a.user_id' : 'a.id'}=$3 FOR SHARE OF u`,
@@ -259,7 +280,7 @@ class SiteStore {
     )
     return { rows, total }
   }
-  async people(v: Input, policy?: Revision) {
+  async people(v: Input, policy?: Revision, grants: string[] = []) {
     const offset = (v.page - 1) * pageSize
     const filter = `($3::text='' OR strpos(u.phone,$3)>0 OR strpos(u.display_name,$3)>0
      OR EXISTS(SELECT 1 FROM bp_auth.registration_profiles p WHERE (p.tenant,p.login)=(u.tenant,u.login)
@@ -277,13 +298,18 @@ class SiteStore {
       )
       const page = { users: users.slice(0, pageSize).map(person), more: users.length > pageSize }
       if (v.action === 'candidates') return page
-      const roles = await this.rows(
-        `SELECT id,name,NOT EXISTS(SELECT 1 FROM bp_auth.site_role_permission g
+      const roles = await this.rows<{ id: string; name: string; rights: string[]; empty: boolean }>(
+        `SELECT id,name,${permissions} AS rights,NOT EXISTS(SELECT 1 FROM bp_auth.site_role_permission g
        WHERE (g.tenant,g.site,g.role_id)=(r.tenant,r.site,r.id) AND g.permission=ANY($3::text[])) AS empty
        FROM bp_auth.site_role r WHERE tenant=$1 AND site=$2 AND enabled ORDER BY created DESC,id DESC`,
         this.catalog.filter((k) => k.endsWith('.view')),
       )
-      return { ...page, roles }
+      return {
+        ...page,
+        roles: roles
+          .filter((r) => withinScope(grants, r.rights))
+          .map(({ id, name, empty }) => ({ id, name, empty })),
+      }
     }
     if (v.action === 'members') {
       const users = await this.rows<User>(
@@ -329,7 +355,7 @@ class SiteStore {
     }
   }
 
-  async configuration(allowed: boolean) {
+  async configuration(allowed: boolean): Promise<SiteFrontend> {
     const policy = await this.revision(false)
     const current = policy?.super_account
       ? await this.principal('account', policy.super_account)
@@ -441,6 +467,31 @@ class SiteStore {
     return result
   }
 
+  async role(id?: string) {
+    return (
+      await this.rows<Role>(
+        `SELECT id,name,description,enabled,version,created,creator,${permissions} AS rights
+         FROM bp_auth.site_role r WHERE tenant=$1 AND site=$2 AND id=$3`,
+        id,
+      )
+    )[0]
+  }
+
+  async members(id: string) {
+    return (
+      await this.rows<{ account_id: string }>(
+        'SELECT account_id FROM bp_auth.site_account_role WHERE tenant=$1 AND site=$2 AND role_id=$3 ORDER BY account_id',
+        id,
+      )
+    ).map((x) => x.account_id)
+  }
+
+  async advance() {
+    await this.rows(
+      'UPDATE bp_auth.site_policy_revision SET version=version+1 WHERE tenant=$1 AND site=$2',
+    )
+  }
+
   async update(actor: Principal, v: Input) {
     const [kind, op] = v.action.split('.')
     const role = kind === 'role'
@@ -448,29 +499,29 @@ class SiteStore {
     const before =
       op === 'create'
         ? undefined
-        : (
-            await this.rows<Role | Member>(
-              role
-                ? `SELECT id,name,description,enabled,version,created,creator,${permissions} AS rights
-     FROM bp_auth.site_role r WHERE tenant=$1 AND site=$2 AND id=$3`
-                : `SELECT a.id,a.user_id AS "user",a.enabled,a.version,a.created,a.creator,ar.role_id AS role
-     FROM bp_auth.site_account a LEFT JOIN bp_auth.site_account_role ar
-     ON (ar.tenant,ar.site,ar.account_id)=(a.tenant,a.site,a.id)
-     WHERE a.tenant=$1 AND a.site=$2 AND a.id=$3`,
-              v.id,
-            )
-          )[0]
+        : role
+          ? await this.role(v.id)
+          : (
+              await this.rows<Member>(
+                `SELECT a.id,a.user_id AS "user",a.enabled,a.version,a.created,a.creator,ar.role_id AS role
+                 FROM bp_auth.site_account a LEFT JOIN bp_auth.site_account_role ar
+                 ON (ar.tenant,ar.site,ar.account_id)=(a.tenant,a.site,a.id)
+                 WHERE a.tenant=$1 AND a.site=$2 AND a.id=$3`,
+                v.id,
+              )
+            )[0]
     if (op !== 'create' && (!before || before.version !== v.version)) return stale()
-    const affected =
-      role && before
-        ? (
-            await this.rows<{ account_id: string }>(
-              'SELECT account_id FROM bp_auth.site_account_role WHERE tenant=$1 AND site=$2 AND role_id=$3 ORDER BY account_id',
-              before.id,
-            )
-          ).map((x) => x.account_id)
-        : []
+    const affected = role && before ? await this.members(before.id) : []
     if (role && before && affected.length !== v.count) return stale()
+    // Check the locked, current policy, including dormant rights on reactivation.
+    const grants = effective(this.catalog, actor)
+    const requireScope = (requested: string[]) => {
+      if (!withinScope(grants, requested)) fail('超出本站可授予范围', 403)
+    }
+    if (before && (op === 'edit' || (op === 'status' && v.enabled))) {
+      if ('rights' in before) requireScope(before.rights)
+      else if (before.role) requireScope((await this.role(before.role)).rights)
+    }
     let after: Member | Role | null = null
     if (op === 'delete') {
       if (role)
@@ -508,12 +559,8 @@ class SiteStore {
         ).length
       )
         fail('角色名称已存在')
-      const rights = [...new Set(v.rights ?? [])]
-      if (
-        !v.rights ||
-        rights.some((k) => !this.catalog.includes(k) || !rights.includes(k.split('.')[0] + '.view'))
-      )
-        fail('权限项或查看依赖无效', 400)
+      const rights = validateRights(this.catalog, v.rights)
+      requireScope(rights)
       after = {
         ...(before ? { ...before, version: before.version + 1 } : base(actor.id)),
         name,
@@ -522,13 +569,10 @@ class SiteStore {
       }
       await this.saveRole(after)
     } else {
-      const roleId =
-        (
-          await this.rows<{ id: string }>(
-            'SELECT id FROM bp_auth.site_role WHERE tenant=$1 AND site=$2 AND id=$3 AND enabled',
-            v.role,
-          )
-        )[0]?.id ?? fail('请选择启用的角色')
+      const target = await this.role(v.role)
+      if (!target?.enabled) return fail('请选择启用的角色')
+      requireScope(target.rights)
+      const roleId = target.id
       if (before && 'user' in before)
         after = { ...before, role: roleId, version: before.version + 1 }
       else {
@@ -551,9 +595,7 @@ class SiteStore {
     )
     if (!admin.length)
       fail('请至少保留一名同时具备账号和角色全部管理权限的有效管理员。请先完成交接。')
-    await this.rows(
-      'UPDATE bp_auth.site_policy_revision SET version=version+1 WHERE tenant=$1 AND site=$2',
-    )
+    await this.advance()
     const targets = role ? affected : [before?.id ?? after!.id]
     const revoked = await this.rows<{ account_id: string }>(
       `UPDATE bp_auth.site_session s SET revoked=true WHERE s.tenant=$1 AND s.site=$2 AND NOT revoked
@@ -586,8 +628,8 @@ export class SiteAccess {
   }
   async applications(userId: string) {
     return this.store.transaction(async (db, t) => {
-      const roles: string[] = []
-      for (const site of ['platform', 'product'] as const) {
+      const roles: Site[] = []
+      for (const site of adminSites) {
         const data = new SiteStore(db, t, site, this.directories[site].catalog)
         const policy = await data.revision(false)
         if (
@@ -636,6 +678,29 @@ export class SiteAccess {
       return '已完成'
     })
   }
+  // Deployment command only. No HTTP action accepts bootstrap grants.
+  async provision(accountId: string, version: number, additions: string[]) {
+    const site = serviceSite.source
+    return this.store.transaction(async (db, t) => {
+      const data = new SiteStore(db, t, site, this.directories[site].catalog)
+      const policy = await data.revision(true)
+      if (!policy || policy.version !== version) return stale()
+      const admin = await data.principal('account', accountId)
+      if (!admin?.roleId || !withinScope(effective(data.catalog, admin), full))
+        return fail('仅可配置有效的完整管理员', 403)
+      const before = await data.role(admin.roleId)
+      const affected = await data.members(before.id)
+      if (affected.length !== 1 || affected[0] !== accountId)
+        return fail('请先为该管理员分配独立角色')
+      const rights = validateRights(data.catalog, [...before.rights, ...additions])
+      if (withinScope(before.rights, rights)) return
+      const after = { ...before, rights, version: before.version + 1 }
+      await data.saveRole(after)
+      await data.advance()
+      await event(db, t, site, null, 'role.provision', { before, after, affected, version })
+    })
+  }
+
   async run(
     site: Site,
     token: string,
@@ -735,20 +800,16 @@ export class SiteAccess {
               },
               rights,
               version: p.version,
-              catalog: rights.includes('role.edit') ? catalog : [],
-              menus: rights.includes('role.edit')
-                ? menus
-                : menus
-                    .filter((m) => rights.includes(m.id + '.view'))
-                    .map((m) => ({
-                      ...m,
-                      actions: Object.fromEntries(
-                        Object.entries(m.actions).filter(([key]) =>
-                          rights.includes(m.id + '.' + key),
-                        ),
-                      ),
-                    })),
-            }
+              catalog: rights.includes('role.edit') ? catalog.filter((k) => rights.includes(k)) : [],
+              menus: menus
+                .filter((m) => rights.includes(m.id + '.view'))
+                .map((m) => ({
+                  ...m,
+                  actions: Object.fromEntries(
+                    Object.entries(m.actions).filter(([key]) => rights.includes(m.id + '.' + key)),
+                  ),
+                })),
+            } satisfies SiteSession
           case 'accounts':
             check('account.view')
             return { ...(await data.people(v, p)), version: p.version }
@@ -775,7 +836,7 @@ export class SiteAccess {
             return data.people(v)
           case 'choices':
             check('account.edit')
-            return data.people(v)
+            return data.people(v, p, rights)
           default: {
             const [kind, op] = v.action.split('.')
             check(kind + (op === 'delete' ? '.delete' : '.edit'))

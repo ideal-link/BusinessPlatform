@@ -44,15 +44,17 @@ try {
       if (process.argv.includes('--ui')) run(['test/account-ui-fixture.mjs'], '1')
       else {
         run(['--test', 'test/iam-upgrade.mjs'], '1')
+        run(
+          ['--test', '--test-concurrency=1', 'test/iam-designation.mjs', 'test/registration-sms.mjs'],
+          '1',
+        )
         run(['--test', 'apps/api/build/test/accounts.test.js'], '0')
         run(
           [
             '--test',
             '--test-concurrency=1',
             'test/site-iam.mjs',
-            'test/iam-designation.mjs',
             'test/registration.test.mjs',
-            'test/registration-sms.mjs',
             'test/iam-principal.mjs',
           ],
           '1',

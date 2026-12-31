@@ -1,0 +1,6 @@
+.login-page {
+  --accent: #4d7bf6;
+  --deep: #265de6;
+  --rgb: 77, 123, 246;
+  --city: url('./iam-city.svg#sign');
+}

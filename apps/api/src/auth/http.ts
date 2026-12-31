@@ -1,15 +1,13 @@
 import { registration } from './registration/service.ts'
 import { createSites, readCookie } from './sites.ts'
-import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { adminSites, type AccountSession } from '@ideal-link/contracts/shared'
+import { installAccountPages } from './account-pages.ts'
 import { personalLogin, type SendCode } from './personal-login.ts'
-import { extname, resolve } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z, ZodError } from 'zod'
 import { actors, type Org } from '@ideal-link/contracts/model'
 import { platformRoutes } from '@ideal-link/contracts/platform'
 import { productRoutes } from '@ideal-link/contracts/product'
-import { accountDirectory } from '../paths.ts'
 import { HttpException } from '@nestjs/common'
 import type { SiteMenus } from './site-menus.ts'
 import { SiteAccess, type Site } from './iam.ts'
@@ -106,43 +104,13 @@ export async function installAccounts(
     '/auth/register/verify',
     '/auth/register',
   ])
-  const files = new Map([
-    ['/account', 'index.html'],
-    ['/account.css', 'style.css'],
-    ['/account.js', 'app.js'],
-    ['/account-request.js', 'request.js'],
-    ['/login.js', 'login.js'],
-    ['/login.css', 'login.css'],
-    ['/portal.css', 'portal.css'],
-    ['/portal.js', 'portal.js'],
-    ['/account-scene.webp', 'register/scene.webp'],
-    ['/gongwuhou.png', 'gongwuhou.png'],
-    ['/landscape.svg', 'landscape.svg'],
-    ['/qr.js', createRequire(import.meta.url).resolve('qrcode-generator')],
-  ])
-  // Both guest pages use the same artwork, even when registration is disabled.
-  const artwork = new Map<string, Buffer>()
-  for (const image of ['slogan', 'advisor', 'phone', 'building', 'orbit', 'data']) {
-    const file = 'register/' + image + '.png'
-    artwork.set(file, await readFile(resolve(accountDirectory, file)))
-  }
-  if (signup) {
-    files.set('/register/', 'register/index.html')
-    files.set('/register/main.js', 'register/main.js')
-    files.set('/register/main.css', 'register/main.css')
-    files.set('/register/scene.webp', 'register/scene.webp')
-    for (const file of artwork.keys()) files.set('/' + file, file)
-  }
   const iam = process.env.BP_SITE_IAM === '1' ? new SiteAccess(store, menus) : null
+  const backends = iam ? adminSites : []
+  const publicPages = await installAccountPages(server, !!signup, backends)
   const siteKey = (req: FastifyRequest, s: Site) => name(req) + '_' + s
   if (iam) {
-    files.set('/iam.js', 'iam.js')
-    files.set('/iam.css', 'iam.css')
-    files.set('/iam-city.svg', 'iam-city.svg')
-    files.set('/iam-wave.svg', 'iam-wave.svg')
-    for (const s of ['platform', 'product'] as const) {
+    for (const s of backends) {
       const path = '/iam/' + s
-      files.set(path, 'iam.html')
       endpoint('POST', path, async (req, res) => {
         const key = siteKey(req, s)
         const result = (await iam.run(s, readCookie(req, key), req.body)) as Record<string, unknown>
@@ -167,37 +135,6 @@ export async function installAccounts(
       })
     }
   }
-  const types: Record<string, string> = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.svg': 'image/svg+xml; charset=utf-8',
-    '.png': 'image/png',
-    '.webp': 'image/webp',
-  }
-  // Inline the PNGs at startup. Keep the original URLs available for older pages.
-  const logo = await readFile(resolve(accountDirectory, 'gongwuhou.png'))
-  const pngUrl = (image: Buffer) => 'data:image/png;base64,' + image.toString('base64')
-  const logoUrl = pngUrl(logo)
-  let portal = await readFile(resolve(accountDirectory, 'portal.html'), 'utf8')
-  for (const [name, image] of artwork)
-    portal = portal.replaceAll('{{' + name + '}}', pngUrl(image))
-  const [start, end] = portal.split('{{card}}')
-  if (!start || !end) throw Error('Invalid account portal template')
-  artwork.set('gongwuhou.png', logo)
-  artwork.set('register/scene.webp', await readFile(resolve(accountDirectory, 'register/scene.webp')))
-  for (const [path, file] of files) {
-    let content = artwork.get(file) ?? (await readFile(resolve(accountDirectory, file)))
-    if (file.endsWith('.html')) {
-      const html = content.toString('utf8')
-        .replace('{{portalStart}}', start)
-        .replace('{{portalEnd}}', end)
-        .replaceAll('{{brandLogo}}', logoUrl)
-      content = Buffer.from(html)
-    }
-    const mime = types[extname(file)] ?? 'application/octet-stream'
-    server.get(path, async (_req, res) => res.type(mime).send(content))
-  }
   server.addHook('onRequest', async (req, res) => {
     const route = req.routeOptions.url ?? ''
     const site = sites.identify(req)
@@ -211,7 +148,7 @@ export async function installAccounts(
       if (satellite && route === '/account')
         return res.redirect(sites.origins.enterprise + '/account')
       if (satellite && route === '/') return res.redirect('/' + satellite + '/')
-      for (const other of ['platform', 'product'] as const) {
+      for (const other of adminSites) {
         if (app !== other && (route === '/' + other || route === '/' + other + '/'))
           return res.redirect(sites.origins[other] + '/')
       }
@@ -240,7 +177,7 @@ export async function installAccounts(
         route.startsWith('/api/product/')
       )
         return
-      for (const s of ['platform', 'product'] as const) {
+      for (const s of backends) {
         if (route === '/' + s || route === '/' + s + '/') {
           if (app && app !== s) return res.code(403).send()
           if ((req.query as { resources?: string }).resources !== '1')
@@ -261,7 +198,7 @@ export async function installAccounts(
         return
     }
     if (
-      (files.has(route) && req.method === 'GET') ||
+      (publicPages.has(route) && req.method === 'GET') ||
       ((route === '/auth/login' || publicActions.has(route)) && req.method === 'POST')
     )
       return
@@ -296,7 +233,7 @@ export async function installAccounts(
         if (!body || typeof body !== 'object' || Array.isArray(body))
           return res.code(400).send({ error: 'INVALID_BODY' })
         const url = req.routeOptions.url
-        for (const s of ['platform', 'product'] as const) {
+        for (const s of backends) {
           const routes = s === 'platform' ? platformRoutes : productRoutes
           const op =
             url === '/api' ? body?.op : Object.entries(routes).find(([, path]) => path === url)?.[0]
@@ -431,7 +368,7 @@ export async function installAccounts(
       applications: iam ? await iam.applications(user.user_id) : undefined,
       posts,
       origins: sites.identify(req)?.app ? sites.origins : undefined,
-    }
+    } satisfies AccountSession<(typeof posts)[number]>
   })
   endpoint('GET', '/auth/users', async (req) => {
     if (!current.get(req)?.owner) throw new AccountError(403, '无权管理账号')

@@ -383,10 +383,6 @@ header .brand {
   zoom: .75;
 }
 .login-page {
-  --accent: #4d7bf6;
-  --deep: #265de6;
-  --rgb: 77, 123, 246;
-  --city: url('./iam-city.svg#sign');
   isolation: isolate;
   position: relative;
   overflow: hidden;
@@ -398,12 +394,6 @@ header .brand {
   background:
     radial-gradient(ellipse at 50% 10%, white, transparent 65%),
     linear-gradient(122deg, rgba(var(--rgb), .15), #eef6ff, rgba(var(--rgb), .23)), white;
-}
-.login-page.platform {
-  --accent: #079e90;
-  --deep: #008078;
-  --rgb: 0, 158, 144;
-  --city: url('./iam-city.svg');
 }
 .login-page::before,
 .login-page::after,
@@ -421,9 +411,6 @@ header .brand {
   background: var(--city) center/contain no-repeat;
   opacity: .22;
   filter: saturate(.7);
-}
-.login-page.platform::before {
-  filter: hue-rotate(-40deg);
 }
 .login-page::after {
   inset: 35% -60% -50%;

@@ -187,13 +187,21 @@ test('旧站点升级和回退、查询计划、授权事务回滚及跨租户�
     iam.run('product', '', { action: 'login', login: phone, password }),
     /尚未开通/,
   )
-  await call('role.edit', {
-    id: role.id,
-    name: role.name,
-    version: role.version,
-    count: 1,
-    rights: [...role.rights, 'frontend.view', 'frontend.edit'],
-  })
+  const current = (await call('session')).version
+  const additions = ['frontend.view', 'frontend.edit']
+  await assert.rejects(iam.provision(account.id, current - 1, additions), { code: 409 })
+  await assert.rejects(iam.provision(account.id, current, ['frontend.edit']), { code: 400 })
+  await iam.provision(account.id, current, additions)
+  assert.equal((await call('session')).version, current + 1)
+  await iam.provision(account.id, current + 1, additions)
+  assert.equal((await call('session')).version, current + 1)
+  const [audit] = await db(
+    "SELECT detail FROM bp_auth.site_event WHERE tenant=$1 AND action='role.provision'",
+    tenant,
+  )
+  assert.deepEqual(audit.detail.affected, [account.id])
+  assert.deepEqual(audit.detail.before.rights.sort(), role.rights.slice().sort())
+  assert.deepEqual(audit.detail.after.rights.sort(), [...role.rights, ...additions].sort())
   const editor = new SiteAccess(
     store,
     undefined,

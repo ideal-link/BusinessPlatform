@@ -1,12 +1,7 @@
+import type { Site, SiteMenu } from '@ideal-link/contracts/shared'
+export type { Site, SiteMenu } from '@ideal-link/contracts/shared'
+
 // Only trusted server adapters supply the ordered directory. Clients submit explicit keys.
-export type Site = 'platform' | 'product'
-export type SiteMenu = {
-  id: string
-  label: string
-  actions: Record<string, string>
-  entry?: string
-  example?: boolean
-}
 export type SiteMenus = Record<Site, readonly SiteMenu[]>
 
 const manage = { view: '查看', edit: '编辑', delete: '删除' }

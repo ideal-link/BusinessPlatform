@@ -108,19 +108,8 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
     }
     if (i === 0) {
       await call(path, {}, 403)
-      const {
-        data: {
-          rows: [role],
-        },
-      } = await call('/iam/' + scope, { action: 'roles' })
-      await call('/iam/' + scope, {
-        action: 'role.edit',
-        id: role.id,
-        name: role.name,
-        count: 1,
-        version: 1,
-        rights: [...role.rights, 'resource.view', 'resource.reportAccess'],
-      })
+      const { data } = await call('/iam/' + scope, { action: 'session' })
+      await iam.provision(data.me.account, data.version, ['resource.view', 'resource.reportAccess'])
     }
     await call(path, { actor: 'admin' }, 403)
     const {
@@ -166,7 +155,7 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
       t,
     ]),
   )
-  assert.equal(log.rows.length, 3)
+  assert.equal(log.rows.length, 1)
   assert.ok(log.rows.every((r) => r.actor === user.user_id))
   await call('/iam/platform', { action: 'logout' })
   await call('/api/platform/resources', {}, 401)

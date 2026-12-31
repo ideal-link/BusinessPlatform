@@ -52,7 +52,7 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     const tree = await custom('platform', p, { action: 'session' })
     assert.deepEqual(
       tree.menus.map((m) => m.label),
-      ['账号管理', '角色管理', '服务前端管理', '系统设置'],
+      ['账号管理', '角色管理'],
     )
     assert.equal(tree.rights.length, 6)
     const create = {
@@ -154,7 +154,9 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
       rights: [...admin.rights, 'resource.view'],
       count: 1,
     }
-    await call('role.edit', grant, staff)
+    await assert.rejects(call('role.edit', grant, staff), { code: 403 })
+    const current = await call('session', {}, staff)
+    await site.provision(current.me.account, current.version, ['resource.view'])
     const op = { right: 'resource.view', execute: async () => true }
     assert.equal(await site.run('platform', staff, { action: 'session' }, op), true)
     await call('role.edit', { ...grant, version: admin.version + 1, rights: admin.rights }, staff)

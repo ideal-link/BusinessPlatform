@@ -26,6 +26,23 @@ async function loseResponse(route) {
   assert.equal(result.status(), 200)
   await route.abort('connectionclosed')
 }
+test('账号中心兼容新旧个人入口标记及两个后台的独立权限', { skip: !port }, async (t) => {
+  const p = await open(t)
+  for (const personal of [undefined, false, 'true', true]) {
+    await p.route('**/auth/me', (route) => route.fulfill({
+      json: { login: 'fixture', applications: ['platform', 'product'], roles: [], posts: [], personal },
+    }), { times: 1 })
+    await p.goto(base + '/account')
+    await p.waitForSelector('#home')
+    assert.deepEqual(await p.locator('#portals a').allTextContents(), [
+      '共效社管理后台', '公悟侯管理后台', ...(personal === true ? ['个人中心'] : []),
+    ])
+    assert.equal((await p.innerText('#roles')).includes('个人中心'), personal === true)
+    if (personal === true)
+      assert.equal(await p.locator('#portals a').last().getAttribute('href'), '/?personal')
+  }
+})
+
 test('个人首屏、注册配置重试和写入响应丢失', { skip: !port }, async (t) => {
   const p = await open(t)
   const once = { times: 1 }

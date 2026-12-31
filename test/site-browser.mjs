@@ -47,7 +47,8 @@ try {
     login: 'demo',
     password: pw + 'x',
   })
-  const { me } = await iam.run('platform', token, { action: 'session' })
+  const { me, version } = await iam.run('platform', token, { action: 'session' })
+  await iam.provision(me.account, version, ['frontend.view', 'frontend.edit'])
   await iam.run('platform', token, { action: 'logout' })
   process.env.BP_SITE_DESIGNATORS = JSON.stringify([
     { tenant, accountId: me.account, target: 'product' },
@@ -76,6 +77,14 @@ try {
     await page.getByRole('heading', { name: brand + '管理后台' }).waitFor()
     assert.equal(await page.title(), brand + '管理后台登录')
     await page.getByRole('img', { name: brand }).waitFor()
+    assert.deepEqual([...paths].filter((p) => p.endsWith('.css') && p.startsWith('GET /iam-')), [
+      'GET /iam-' + site + '.css',
+    ])
+    assert.equal(
+      await page.locator('.login-page').evaluate((el) => getComputedStyle(el).getPropertyValue('--accent').trim()),
+      site === 'platform' ? '#079e90' : '#4d7bf6',
+    )
+    assert.equal(await page.locator('#site-brand').getAttribute('data-site'), site)
     if (site === 'product') {
       const mark = page.locator('img.brand')
       await mark.evaluate((img) => img.decode())
@@ -127,11 +136,11 @@ try {
     await page.getByLabel('角色名称').fill('运营维护')
     assert.deepEqual(
       await page.locator('nav button').allTextContents(),
-      site === 'platform' ? ['账号管理', '角色管理'] : walkthrough.product.map((m) => m.label),
+      walkthrough[site].filter((m) => m.id !== 'settings').map((m) => m.label),
     )
     assert.deepEqual(
       (await page.locator('.group > label').allTextContents()).map((x) => x.trim()),
-      walkthrough[site].map((m) => m.label),
+      walkthrough[site].filter((m) => m.id !== 'settings').map((m) => m.label),
     )
     assert.equal(await page.locator('.sub:visible').count(), 0)
     const group = (id) =>
@@ -180,13 +189,15 @@ try {
       assert.equal(await page.getByLabel('角色名称').inputValue(), '运营维护')
       await page.getByLabel('角色名称').fill('管理负责人')
       await toggle('frontend')
-      await page.locator('[value="frontend.edit"]').check()
+      assert.ok(await page.locator('[value="frontend.edit"]').isChecked())
+      assert.equal(await page.locator('[data-group="settings"]').count(), 0)
       await click('确定')
       await page
         .locator('dialog')
         .getByText(/立即影响 1/)
         .waitFor()
       await click('确定')
+      await page.getByRole('status').filter({ hasText: '保存成功' }).waitFor()
       await click('服务前端管理')
       await click('开通')
       await page.getByRole('dialog', { name: '开通服务前端' }).waitFor()

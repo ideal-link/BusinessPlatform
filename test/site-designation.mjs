@@ -15,7 +15,7 @@ export async function openService(store, tenant, login, password, alias) {
     undefined,
     (t, a, target) => t === tenant && a === me.account && target === 'product',
   )
-  await call('role.edit', { ...role, rights: [...rights, 'frontend.view', 'frontend.edit'] })
+  await iam.provision(me.account, (await call('session')).version, ['frontend.view', 'frontend.edit'])
   try {
     return await granted.run('platform', token, {
       action: 'frontend.designate',
