@@ -72,7 +72,7 @@ function button(title, fn) {
 function portal(url, title) {
   const a = document.createElement('a')
   a.href = url
-  a.textContent = title === '公务侯管理平台' ? siteLabels.product : title
+  a.textContent = title
   el('portals').append(a)
 }
 async function loadSignup() {
@@ -148,7 +148,7 @@ async function openAccount() {
       ? me.applications.includes(role.slice(0, -6))
       : me.roles.includes(role)
   if (has('platform-admin')) portal(me.origins?.platform || '/platform/', siteLabels.platform)
-  if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
+  if (has('product-admin')) portal(me.origins?.product || '/product/', siteLabels.product)
   if (me.personal === true) portal('/?personal', '个人中心')
   if (has('admin') || me.posts.length) portal('/', '企业工作台')
   text(
