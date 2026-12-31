@@ -33,7 +33,8 @@ function drawCode(scan) {
       if (qr.isDark(y, x)) ctx.fillRect((x + 4) * size, (y + 4) * size, size, size)
 }
 function initLogin() {
-  document.title = '欢迎登录 · 公务云'
+  el('loginPage').querySelector('.public-logo').append(el('recoverHeader'))
+  show('loginPage')
   document.body.classList.add('sign-in')
   const id = el('identity'),
     pass = el('pass'),
@@ -77,7 +78,11 @@ function initLogin() {
     text('sendCode', left > 0 ? left + ' 秒后重发' : '获取验证码')
     if (left > 0) timer = setTimeout(countdown, 1000)
   }
-  id.oninput = countdown
+  id.oninput = () => {
+    pass.value = el('smsCode').value = el('newPass').value = el('againPass').value = ''
+    visible(false)
+    countdown()
+  }
   function select(next) {
     generation++
     mode = next
@@ -85,20 +90,23 @@ function initLogin() {
     const scan = mode === 'scan',
       recover = mode === 'recover',
       password = mode === 'password'
-    text('welcome', scan ? '扫码登录' : recover ? '找回密码' : '欢迎登录')
+    document.title = recover ? '重置密码 · 公悟侯用户端' : '公悟侯用户登录'
+    text('welcome', recover ? '重置密码' : '欢迎登录')
+    el('loginPage').classList.toggle('recover', recover)
+    el('scanLogin').setAttribute('aria-pressed', String(scan))
+    el('scanLogin').querySelector('span').textContent = scan ? '账号登录' : '扫码登录'
     el('byPassword').setAttribute('aria-current', String(password))
     el('byCode').setAttribute('aria-current', String(mode === 'code'))
     el('loginModes').hidden = scan || recover
-    el('scanLogin').hidden = scan || recover || !!scanKey()
+    el('scanLogin').hidden = recover || !!scanKey()
     el('scanPanel').hidden = !scan
     el('login').hidden = scan
-    el('backToLogin').hidden = !scan && !recover
-    for (const link of ['signupLink', 'retrySignup'])
-      el(link).style.display = scan || recover ? 'none' : ''
+    el('recoverHeader').hidden = !recover
+    el('signupLink').parentElement.hidden = recover
     el('passwordRow').hidden = pass.disabled = el('rememberBox').hidden = !password
-    el('codeRow').hidden = el('smsCode').disabled = password
+    el('codeRow').hidden = el('smsCode').disabled = password || scan
     el('recoverRow').hidden = el('newPass').disabled = el('againPass').disabled = !recover
-    el('loginOptions').hidden = recover
+    el('loginOptions').hidden = recover || scan
     pass.value = el('newPass').value = el('againPass').value = el('smsCode').value = ''
     visible(false)
     id.inputMode = password ? 'text' : 'tel'
@@ -187,26 +195,33 @@ function initLogin() {
   async function start() {
     select('scan')
     const current = generation
-    el('qrCode').hidden = true
+    el('qrCode').hidden = el('scanHint').hidden = true
     text('digits', '')
     try {
       const { scan, secret, digits } = await personal('start')
       if (current !== generation) return
       drawCode(scan)
       show('qrCode')
+      show('scanHint')
       text('digits', digits)
       while (current === generation) {
         await new Promise((resolve) => setTimeout(resolve, 1800))
         if (current !== generation) return
         const result = await personal('poll', { scan, secret })
-        if (result.ok) return changed()
+        if (current === generation && result.ok) return changed()
       }
     } catch (error) {
       if (current !== generation) return
-      el('qrCode').hidden = true
+      el('qrCode').hidden = el('scanHint').hidden = true
       text('digits', '')
       notice(error.message)
     }
   }
-  el('scanLogin').onclick = el('refreshScan').onclick = start
+  let previousMode
+  el('scanLogin').onclick = () => {
+    if (mode === 'scan') return select(previousMode)
+    previousMode = mode
+    return start()
+  }
+  el('refreshScan').onclick = start
 }

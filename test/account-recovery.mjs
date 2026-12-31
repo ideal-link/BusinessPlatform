@@ -26,6 +26,23 @@ async function loseResponse(route) {
   assert.equal(result.status(), 200)
   await route.abort('connectionclosed')
 }
+test('账号中心兼容新旧个人入口标记及两个后台的独立权限', { skip: !port }, async (t) => {
+  const p = await open(t)
+  for (const personal of [undefined, false, 'true', true]) {
+    await p.route('**/auth/me', (route) => route.fulfill({
+      json: { login: 'fixture', applications: ['platform', 'product'], roles: [], posts: [], personal },
+    }), { times: 1 })
+    await p.goto(base + '/account')
+    await p.waitForSelector('#home')
+    assert.deepEqual(await p.locator('#portals a').allTextContents(), [
+      '共效社管理后台', '公悟侯管理后台', ...(personal === true ? ['个人中心'] : []),
+    ])
+    assert.equal((await p.innerText('#roles')).includes('个人中心'), personal === true)
+    if (personal === true)
+      assert.equal(await p.locator('#portals a').last().getAttribute('href'), '/?personal')
+  }
+})
+
 test('个人首屏、注册配置重试和写入响应丢失', { skip: !port }, async (t) => {
   const p = await open(t)
   const once = { times: 1 }
@@ -48,6 +65,8 @@ test('个人首屏、注册配置重试和写入响应丢失', { skip: !port }, 
   const password = 'Az1!' + randomBytes(5).toString('hex')
   await p.fill('#real', '断线测试')
   await p.fill('#phone', phone)
+  await p.click('#send')
+  await p.getByText(/已模拟发送/).waitFor()
   await p.fill('#code', '666666')
   await p.fill('#pwd', password)
   await p.fill('#again', password)
@@ -90,7 +109,7 @@ test('后台保存后丢包、停止等待、慢网撤权及退出复核', { ski
   await p.goto(url + '#role')
   await p.fill('[autocomplete=username]', admin)
   await p.fill('[type=password]', secret)
-  await p.click('.login button')
+  await p.click('.login .primary')
   const add = async () => {
     const name = '复测' + randomBytes(5).toString('hex')
     await p.click('[data-action=add]')
@@ -138,7 +157,7 @@ test('后台保存后丢包、停止等待、慢网撤权及退出复核', { ski
   })
   const session = await check.promise
   await session.fulfill({ status: 401, json: { error: '登录已过期，请重新登录' } })
-  await p.waitForSelector('form.login')
+  await p.waitForSelector('.login form')
   assert.ok(await p.isHidden('table'))
   await check.clear()
   await p.reload()

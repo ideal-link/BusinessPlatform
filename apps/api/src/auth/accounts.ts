@@ -234,7 +234,7 @@ export class Accounts {
   async login(login: string, password: string) {
     return this.issueSession(await this.verify(login, password))
   }
-  // Only self-registered identities have verified ownership of their phone.
+  // A registration profile identifies a self-registered account, not proof of phone ownership.
   async registeredAccount(phone: string) {
     const [user] = await this.query(
       `SELECT ${fields} FROM bp_auth.accounts JOIN bp_auth.registration_profiles USING(tenant,login)

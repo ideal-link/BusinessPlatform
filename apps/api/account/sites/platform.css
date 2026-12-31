@@ -1,0 +1,9 @@
+.login-page {
+  --accent: #079e90;
+  --deep: #008078;
+  --rgb: 0, 158, 144;
+  --city: url('./iam-city.svg');
+}
+.login-page::before {
+  filter: hue-rotate(-40deg);
+}

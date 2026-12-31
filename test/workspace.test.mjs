@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { readFile, readdir, realpath } from 'node:fs/promises'
 import { resolve, relative, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import './account-entry.test.mjs'
 import test from 'node:test'
 import './review-context.test.mjs'
 
@@ -51,6 +52,35 @@ test('浏览器通过共享契约取路由和模型，不依赖后端或 SDK 运
         assert.ok(!relative(dir, target).startsWith('..' + sep), name + ' imports ' + spec)
       }
     }
+  }
+})
+
+test('账号页面按开关和站点挂载，静态资源不提供认证写入口', async (t) => {
+  const { createRequire } = await import('node:module')
+  const fastify = createRequire(new URL('../apps/api/package.json', import.meta.url))('fastify')
+  const { installAccountPages } = await import('../apps/api/build/src/auth/account-pages.js')
+  for (const enabled of [false, true]) {
+    const server = fastify()
+    t.after(() => server.close())
+    const routes = await installAccountPages(server, enabled, enabled ? ['platform', 'product'] : [])
+    assert.ok(routes.has('/account'))
+    assert.equal(routes.has('/register/'), enabled)
+    assert.equal(routes.has('/iam.js'), enabled)
+    for (const site of ['platform', 'product']) {
+      const url = '/iam/' + site
+      const response = await server.inject({ url })
+      assert.equal(response.statusCode, enabled ? 200 : 404)
+      assert.equal(routes.has('/iam-' + site + '.css'), enabled)
+      assert.equal((await server.inject({ method: 'POST', url })).statusCode, 404)
+      if (enabled) {
+        assert.ok(response.body.includes('data-site="' + site + '"'))
+        assert.ok(!response.body.includes('{{'))
+        assert.equal(response.body.includes('共效社'), site === 'platform')
+        assert.equal(response.body.includes('公悟侯'), site === 'product')
+      }
+    }
+    for (const url of ['/sites/platform.html', '/iam.sql', '/schema.sql', '/iam/other'])
+      assert.equal((await server.inject({ url })).statusCode, 404)
   }
 })
 

@@ -63,6 +63,7 @@ test('旧站点升级和回退、查询计划、授权事务回滚及跨租户�
     creator,
     { account, role },
   )
+  await db("INSERT INTO bp_auth.site_policy VALUES($1,'product','ready',$2)", tenant, snapshot)
   await migrate('iam')
   await migrate('iam')
   const iam = new SiteAccess(store)
@@ -75,7 +76,9 @@ test('旧站点升级和回退、查询计划、授权事务回滚及跨租户�
     assert.equal(me.account, account.id)
     assert.equal(me.id, creator)
     assert.deepEqual(rights.sort(), role.rights.slice().sort())
-    assert.equal((await call('accounts', { q: '历史' })).rows[0].role, role.id)
+    const [legacy] = (await call('accounts', { q: '历史' })).rows
+    assert.equal(legacy.role, role.id)
+    assert.equal(legacy.isInitialAdmin, true)
     const [old] = await db(
       'SELECT detail FROM bp_auth.site_event WHERE tenant=$1 AND id=$2',
       tenant,
@@ -179,4 +182,63 @@ test('旧站点升级和回退、查询计划、授权事务回滚及跨租户�
   assert.equal(plans.length, 4)
   console.log('IAM_EXPLAIN', JSON.stringify(plans))
   assert.ok(plans[0].nodes.includes('identity_phone'))
+  store.transaction = transaction
+  await assert.rejects(
+    iam.run('product', '', { action: 'login', login: phone, password }),
+    /尚未开通/,
+  )
+  const current = (await call('session')).version
+  const additions = ['frontend.view', 'frontend.edit']
+  await assert.rejects(iam.provision(account.id, current - 1, additions), { code: 409 })
+  await assert.rejects(iam.provision(account.id, current, ['frontend.edit']), { code: 400 })
+  await iam.provision(account.id, current, additions)
+  assert.equal((await call('session')).version, current + 1)
+  await iam.provision(account.id, current + 1, additions)
+  assert.equal((await call('session')).version, current + 1)
+  const [audit] = await db(
+    "SELECT detail FROM bp_auth.site_event WHERE tenant=$1 AND action='role.provision'",
+    tenant,
+  )
+  assert.deepEqual(audit.detail.affected, [account.id])
+  assert.deepEqual(audit.detail.before.rights.sort(), role.rights.slice().sort())
+  assert.deepEqual(audit.detail.after.rights.sort(), [...role.rights, ...additions].sort())
+  const editor = new SiteAccess(
+    store,
+    undefined,
+    (scope, actor) => scope === tenant && actor === account.id,
+  )
+  const designate = (userId, version) =>
+    editor.run('platform', token, {
+      action: 'frontend.designate',
+      target: 'product',
+      userId,
+      version,
+      requestId: randomUUID(),
+    })
+  const initial = await designate(creator, 14)
+  assert.equal(initial.accountId, account.id)
+  const previous = (
+    await iam.run('product', '', {
+      action: 'login',
+      login: snapshot.alias,
+      password,
+    })
+  ).token
+  await db(
+    "ALTER TABLE bp_auth.site_event ADD CONSTRAINT reject_change CHECK(action<>'frontend.designate') NOT VALID",
+  )
+  try {
+    await assert.rejects(designate(user, initial.version), { code: '23514' })
+    const list = await iam.run('product', previous, { action: 'accounts' })
+    assert.equal(list.version, initial.version)
+    assert.equal(list.total, 1)
+    assert.equal(list.rows[0].id, account.id)
+    assert.equal(list.rows[0].isSuperAdmin, true)
+    assert.equal(list.rows[0].role, null)
+  } finally {
+    await db('ALTER TABLE bp_auth.site_event DROP CONSTRAINT reject_change')
+  }
+  await migrate('iam')
+  await assert.rejects(migrate('iam-rollback'), /V4_DESIGNATION_REQUIRES_VERIFIED_BACKUP/)
+  assert.equal((await iam.run('product', previous, { action: 'session' })).me.isSuperAdmin, true)
 })

@@ -1,16 +1,14 @@
 import { personalRoutes, personalPrefix, personalInput, type PersonalPortal } from './personal.ts'
 import { registration } from './registration/service.ts'
 import { createSites, readCookie } from './sites.ts'
-import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { adminSites, type AccountSession } from '@ideal-link/contracts/shared'
+import { installAccountPages } from './account-pages.ts'
 import { personalLogin, type SendCode } from './personal-login.ts'
-import { resolve } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z, ZodError } from 'zod'
 import { actors, type Org } from '@ideal-link/contracts/model'
 import { platformRoutes } from '@ideal-link/contracts/platform'
 import { productRoutes } from '@ideal-link/contracts/product'
-import { accountDirectory } from '../paths.ts'
 import { HttpException } from '@nestjs/common'
 import type { SiteMenus } from './site-menus.ts'
 import { SiteAccess, type Site } from './iam.ts'
@@ -97,37 +95,25 @@ export async function installAccounts(
       `${key}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 28800 : 0}${key === 'bp_local' ? '' : '; Secure'}`,
     )
   }
-  const signup = registration(store, store.tenant, external)
-  const personal = personalLogin(store, sendCode, !!signup && !sendCode)
+  const signup = registration(store, store.tenant)
+  // Registration simulation must not enable access to existing accounts.
+  const localLoginFixture = !!signup && !sendCode && !external && process.env.NODE_ENV === 'test' &&
+    process.env.BP_REGISTER_MODE === 'fixed' && store.tenant.startsWith('check')
+  const personal = personalLogin(store, sendCode, localLoginFixture)
   const publicActions = new Set([
     '/auth/personal',
     '/auth/register/config',
+    '/auth/register/send',
     '/auth/register/verify',
     '/auth/register',
   ])
-  const files = new Map([
-    ['/account', 'index.html'],
-    ['/account.css', 'style.css'],
-    ['/account.js', 'app.js'],
-    ['/account-request.js', 'request.js'],
-    ['/login.js', 'login.js'],
-    ['/login.css', 'login.css'],
-    ['/landscape.svg', 'landscape.svg'],
-    ['/qr.js', createRequire(import.meta.url).resolve('qrcode-generator')],
-  ])
-  if (signup) {
-    files.set('/register/', 'register/index.html')
-    files.set('/register/main.js', 'register/main.js')
-    files.set('/register/main.css', 'register/main.css')
-  }
   const iam = process.env.BP_SITE_IAM === '1' ? new SiteAccess(store, menus) : null
+  const backends = iam ? adminSites : []
+  const publicPages = await installAccountPages(server, !!signup, backends)
   const siteKey = (req: FastifyRequest, s: Site) => name(req) + '_' + s
   if (iam) {
-    files.set('/iam.js', 'iam.js')
-    files.set('/iam.css', 'iam.css')
-    for (const s of ['platform', 'product'] as const) {
+    for (const s of backends) {
       const path = '/iam/' + s
-      files.set(path, 'iam.html')
       endpoint('POST', path, async (req, res) => {
         const key = siteKey(req, s)
         const result = (await iam.run(s, readCookie(req, key), req.body)) as Record<string, unknown>
@@ -152,17 +138,6 @@ export async function installAccounts(
       })
     }
   }
-  for (const [path, file] of files) {
-    const content = await readFile(resolve(accountDirectory, file))
-    const mime = file.endsWith('.html')
-      ? 'text/html'
-      : file.endsWith('.js')
-        ? 'text/javascript'
-        : file.endsWith('.svg')
-          ? 'image/svg+xml'
-          : 'text/css'
-    server.get(path, async (_req, res) => res.type(mime + '; charset=utf-8').send(content))
-  }
   server.addHook('onRequest', async (req, res) => {
     const route = req.routeOptions.url ?? ''
     const site = sites.identify(req)
@@ -171,10 +146,12 @@ export async function installAccounts(
     const satellite = app === 'platform' || app === 'product' ? app : undefined
     if (app && sites.origins && req.method === 'GET') {
       if (route === '/auth/return' || route === '/auth/authorize') return
+      if (satellite && route === '/register/')
+        return res.redirect(sites.origins.enterprise + '/register/')
       if (satellite && route === '/account')
         return res.redirect(sites.origins.enterprise + '/account')
       if (satellite && route === '/') return res.redirect('/' + satellite + '/')
-      for (const other of ['platform', 'product'] as const) {
+      for (const other of adminSites) {
         if (app !== other && (route === '/' + other || route === '/' + other + '/'))
           return res.redirect(sites.origins[other] + '/')
       }
@@ -203,7 +180,7 @@ export async function installAccounts(
         route.startsWith('/api/product/')
       )
         return
-      for (const s of ['platform', 'product'] as const) {
+      for (const s of backends) {
         if (route === '/' + s || route === '/' + s + '/') {
           if (app && app !== s) return res.code(403).send()
           if ((req.query as { resources?: string }).resources !== '1')
@@ -224,7 +201,7 @@ export async function installAccounts(
         return
     }
     if (
-      (files.has(route) && req.method === 'GET') ||
+      (publicPages.has(route) && req.method === 'GET') ||
       ((route === '/auth/login' || publicActions.has(route)) && req.method === 'POST')
     )
       return
@@ -270,7 +247,7 @@ export async function installAccounts(
         if (!body || typeof body !== 'object' || Array.isArray(body))
           return res.code(400).send({ error: 'INVALID_BODY' })
         const url = req.routeOptions.url
-        for (const s of ['platform', 'product'] as const) {
+        for (const s of backends) {
           const routes = s === 'platform' ? platformRoutes : productRoutes
           const op =
             url === '/api' ? body?.op : Object.entries(routes).find(([, path]) => path === url)?.[0]
@@ -379,6 +356,9 @@ export async function installAccounts(
     if (!signup) throw new AccountError(403, '注册未开放')
     return signup
   }
+  endpoint('POST', '/auth/register/send', async (req) =>
+    activeRegistration().send(req.body, req.ip),
+  )
   endpoint('POST', '/auth/register/verify', async (req) =>
     activeRegistration().verify(req.body, req.ip),
   )
@@ -417,7 +397,7 @@ export async function installAccounts(
       applications: iam ? await iam.applications(user.user_id) : undefined,
       posts,
       origins: sites.identify(req)?.app ? sites.origins : undefined,
-    }
+    } satisfies AccountSession<(typeof posts)[number]>
   })
   endpoint('GET', '/auth/users', async (req) => {
     if (!current.get(req)?.owner) throw new AccountError(403, '无权管理账号')

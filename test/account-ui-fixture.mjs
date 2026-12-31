@@ -1,3 +1,4 @@
+import { openService } from './site-designation.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -39,7 +40,8 @@ try {
     ),
   )
   const iam = new SiteAccess(store)
-  for (const site of ['platform', 'product']) assert.equal(await iam.init(site, phone), '已完成')
+  assert.equal(await iam.init('platform', phone), '已完成')
+  await openService(store, tenant, phone, password)
   await installAccounts(app, store, async () => ({ people: [] }))
   const origin = await app.listen({ host: '127.0.0.1', port: 0 })
   const child = spawn(
@@ -49,6 +51,7 @@ try {
       '--test-reporter=spec',
       '--test-concurrency=1',
       'test/registration-ui.mjs',
+      'test/registration-sms.mjs',
       'test/registration-sites.mjs',
       'test/site-browser.mjs',
       'test/account-recovery.mjs',
@@ -71,7 +74,7 @@ try {
   const [status] = await once(child, 'close')
   assert.equal(status, 0, 'ACCOUNT_UI_FAILED')
   assert.match(output, /skipped 0\b/, 'ACCOUNT_UI_SKIPPED')
-  assert.match(output, /pass (?:[7-9]|\d{2,})\b/, 'ACCOUNT_UI_MISSING')
+  assert.match(output, /pass (?:9|\d{2,})\b/, 'ACCOUNT_UI_MISSING')
 } finally {
   await app.close()
 }

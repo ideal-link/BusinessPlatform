@@ -1,335 +1,226 @@
 .sign-in {
-  min-height: 100vh;
-  min-height: 100svh;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  background: #dbf0ff url('/landscape.svg') center bottom/cover no-repeat;
-  font:
-    14px/22px Arial,
-    'PingFang SC',
-    'Microsoft YaHei',
-    sans-serif;
-  color: #172947;
-}
-.sign-in header {
-  background: transparent;
-  border: 0;
-}
-.sign-in header .wrap {
-  width: min(88%, 1280px);
-  min-height: 94px;
-}
-.sign-in header strong {
-  display: flex;
-  align-items: center;
-  font-size: 24px;
-  gap: 9px;
-  color: #123772;
-}
-.sign-in .sub {
-  display: none;
-}
-.sign-in .logo {
-  background: linear-gradient(145deg, #5185ff, #1955db);
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  font-size: 22px;
-  margin: 0;
-}
-.sign-in main.wrap {
-  display: flex;
-  justify-content: flex-end;
-  width: min(80%, 1120px);
-  padding: 12px 0 94px;
-}
-#guest {
-  width: min(400px, 100%);
   background: white;
-  padding: 24px 25px;
-  border-radius: 12px;
-  box-shadow:
-    0 16px 56px #2969be21,
-    0 2px 5px #2969be09;
+  font: 14px/22px Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  color: #1d2129;
+}
+.sign-in > header, .sign-in > main.wrap { display: none }
+#loginPage {
+  display: flex; flex-direction: column; min-height: 100svh;
+  --blue: #2b62f5;
+  --link: #204dca;
+}
+.layout {
+  display: flex; align-items: center; justify-content: center;
+  gap: clamp(35px, 5vw, 76px); padding: 35px 0;
+}
+.slogan { width: min(42vw, 552px); flex: none }
+#guest {
+  position: relative; display: flex; flex-direction: column; flex: none;
+  width: 470px; min-height: 470px; padding: 39px 60px 25px;
+  border-radius: 16px; background: white;
+  box-shadow: 0 18px 56px #1e54ad18, 0 4px 14px #5682c009;
+  --ctl: 50px;
+  --helper: 14px;
 }
 #guest button:not(.primary) {
-  color: #204dca;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  color: var(--link); padding: 0; border: 0; background: transparent;
 }
-#guest button:focus-visible,
-#guest a:focus-visible {
-  outline: 2px solid #2b62f5;
-  outline-offset: 2px;
+#guest a, #guest button:not(.primary):hover {
+  color: var(--link); text-decoration: underline; text-underline-offset: 2px;
 }
-.login-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 30px;
-}
-.login-heading h1 {
-  font-size: 20px;
-  line-height: 30px;
-  color: #122447;
-  letter-spacing: 0;
-}
+#loginPage :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
+.login-heading { display: flex; align-items: center; justify-content: space-between }
+#welcome { color: #152540; font-size: 24px; line-height: 1.45; letter-spacing: 0 }
 #guest #scanLogin {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin: -10px -7px 0 0;
-  color: #3665ea;
+  position: absolute; right: 21px; top: 19px;
+  display: flex; gap: 9px; align-items: center;
+  color: var(--blue); text-decoration: none;
 }
-#scanLogin svg {
-  width: 30px;
-  height: 30px;
-}
+#scanLogin svg { width: 39px; height: 39px }
+#scanLogin[aria-pressed=true] svg:first-of-type,
+#scanLogin[aria-pressed=false] svg:last-of-type { display: none }
 #scanLogin span {
-  position: relative;
-  background: #edf3ff;
-  border: 1px solid #cfddff;
-  padding: 1px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 22px;
-  font-weight: 600;
+  position: relative; background: #edf4ff; color: var(--link);
+  border: 1px solid #d7e6ff; padding: 1px 9px; border-radius: 5px;
+  font-size: 12px; line-height: 22px; font-weight: 500;
 }
 #scanLogin span:after {
-  content: '';
-  position: absolute;
-  right: -4px;
-  top: 8px;
-  width: 6px;
-  height: 6px;
-  background: inherit;
-  border-top: inherit;
-  border-right: inherit;
-  transform: rotate(45deg);
+  content: ''; position: absolute; right: -4px; top: 8px;
+  width: 6px; height: 6px; transform: rotate(45deg);
+  background: inherit; border-top: inherit; border-right: inherit;
 }
 #loginModes {
-  display: flex;
-  gap: 37px;
-  margin: 18px 0;
-  border-bottom: 1px solid #e5e9f0;
+  display: flex; gap: 38px; margin: 21px 0; border-bottom: 1px solid #e9edf4;
 }
 #guest #loginModes a {
-  text-decoration: none;
-  position: relative;
-  padding: 2px 0 13px;
-  color: #526480;
-  font-size: 15px;
-  line-height: 22px;
+  text-decoration: none; position: relative; padding-bottom: 12px;
+  color: #526480; font-size: 16px; line-height: 25px;
 }
-#guest #loginModes a[aria-current='true'] {
-  color: #2b62f5;
-  font-weight: 600;
+#guest #loginModes a[aria-current=true] { color: var(--link); font-weight: 600 }
+#loginModes [aria-current=true]:after {
+  content: ''; position: absolute; bottom: -1px; left: 0; right: 0;
+  height: 3px; border-radius: 3px; background: var(--blue);
 }
-#loginModes [aria-current='true']:after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: 100%;
-  height: 3px;
-  border-radius: 3px;
-  background: #507bff;
-}
-#login {
-  gap: 15px;
-  margin-top: 18px;
-}
+#login { gap: 16px; grid-template-columns: minmax(0, 1fr) }
 #login label {
-  display: block;
-  color: #30405f;
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-#login input:not([type='checkbox']) {
-  font: inherit;
-  padding: 0 12px;
-  width: 100%;
-  height: 44px;
-  border: 1px solid #818da1;
-  border-radius: 7px;
-}
-#login input::placeholder {
-  color: #7284a4;
+  display: block; color: #33415a; line-height: 21px; margin-bottom: 6px;
 }
 #login .control {
-  display: flex;
-  align-items: center;
-  border: 1px solid #818da1;
-  border-radius: 7px;
-  height: 44px;
-  padding-left: 11px;
-  color: #7185a9;
+  display: flex; align-items: center; gap: 10px; padding: 0 13px; height: var(--ctl);
+  border: 1px solid #818da1; border-radius: 7px; color: #67758b;
 }
 #login .control input {
-  padding: 0 7px;
-  height: 100%;
-  border: 0;
-  outline: none;
-  flex: 1;
-  color: #172947;
+  padding: 0; height: 100%; border: 0; outline: none;
+  flex: 1; width: 0; color: #1d2129; background: transparent;
 }
-#login .control:focus-within,
-#login #recoverRow input:focus {
-  border-color: #2b62f5;
-  box-shadow: 0 0 0 3px #ecf2ff;
-  outline: none;
+#login input::placeholder { color: #67758b; letter-spacing: 0 }
+#login input[type=password] { letter-spacing: 2px }
+#login .control:focus-within, #login #recoverRow input:focus {
+  border-color: var(--blue); box-shadow: 0 0 0 3px #ecf2ff; outline: none;
 }
 .control svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.55;
-  stroke-linejoin: round;
-  stroke-linecap: round;
+  width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round;
 }
 #guest #reveal {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 100%;
-  color: inherit;
+  display: grid; place-items: center; width: 30px; height: 30px;
+  color: inherit; margin-right: -3px;
 }
 #guest #sendCode {
-  flex: none;
-  padding: 0 12px;
-  border-left: 1px solid #e5e9f0;
-  border-radius: 0;
+  flex: none; padding-left: 13px; line-height: 18px; font-size: var(--helper);
+  border-left: 1px solid #e5e9f0; border-radius: 0;
 }
-#loginOptions {
-  display: flex;
-  align-items: center;
-  gap: 11px;
+#loginOptions, #rememberBox, #rememberBox label {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
-#loginOptions label {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  margin: 0;
-  font-size: 13px;
-  font-weight: 400;
-  cursor: pointer;
+#loginOptions { margin-top: 1px; font-size: var(--helper); line-height: 20px }
+#rememberBox { gap: 18px }
+#rememberBox label {
+  gap: 6px; margin: 0; font: inherit; color: #4e5969; cursor: pointer;
 }
-#loginOptions input {
-  appearance: none;
-  width: 15px;
-  height: 15px;
-  padding: 0;
-  margin: 0;
-  border: 1px solid #818da1;
-  border-radius: 4px;
-  cursor: pointer;
+#rememberBox input {
+  appearance: none; width: 15px; height: 15px; padding: 0; margin: 0;
+  border: 1px solid #818da1; border-radius: 4px; cursor: pointer;
 }
-#loginOptions input:checked {
-  background: #2b62f5;
-  border-color: #2b62f5;
+#rememberBox input:checked { background: var(--blue); border-color: var(--blue) }
+#rememberBox input:checked:after {
+  content: ''; display: block; width: 4px; height: 8px;
+  border: solid white; border-width: 0 2px 2px 0; transform: translate(4px, 1px) rotate(45deg);
 }
-#loginOptions input:checked:after {
-  content: '';
-  display: block;
-  width: 4px;
-  height: 8px;
-  border: solid #fff;
-  border-width: 0 2px 2px 0;
-  transform: translate(4px, 1px) rotate(45deg);
-}
-#guest #forgot {
-  padding-block: 3px;
-  margin-left: auto;
-  font-size: 13px;
-}
+#forgot { margin-left: auto }
+#loginOptions:has(#rememberBox[hidden]) { order: 1 }
 #enterAccount {
-  margin-top: 7px;
-  border: 0;
-  height: 44px;
-  font-size: 16px;
-  font-weight: 600;
-  border-radius: 7px;
-  background: linear-gradient(105deg, #426ffa, #255bec);
+  margin-top: 6px; padding: 0 18px 0 22px; border: 0; height: var(--ctl);
+  font-size: 16px; font-weight: 600; letter-spacing: 4px; border-radius: 7px;
+  background: linear-gradient(100deg, var(--blue), #265de6);
   box-shadow: 0 5px 12px #2b62f523;
 }
-#enterAccount:hover {
-  background: #204dca;
+#enterAccount:hover { background: var(--link) }
+#enterAccount:active { background: #173eaa }
+.login-footer {
+  margin-top: auto; padding-top: 25px; text-align: center;
+  font-size: var(--helper); color: #526480;
 }
-#enterAccount:active {
-  background: #173eaa;
-}
-#guest button:not(.primary):hover,
-#guest a {
-  color: #204dca;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.login-footer,
+.login-footer:not(:has(> :not([hidden]))) { display: none }
+#register { font-weight: 500 }
+#loginMessage { margin: 12px 0 0; color: #b42318 }
+#loginMessage.info { color: #214eb8 }
+#loginMessage:empty { display: none }
 #scanPanel {
-  text-align: center;
-  color: #526480;
+  display: flex; flex: 1; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px; margin-top: 20px; text-align: center;
 }
-.login-footer > :not([hidden]) {
-  display: inline-block;
-  margin-top: 18px;
+#scanHint { margin: 0; color: #384567 }
+#qrCode { width: min(178px, 100%); image-rendering: pixelated }
+#digits { font-size: 24px; line-height: 32px; color: var(--link); letter-spacing: 4px }
+#digits:empty { display: none }
+#support p { color: #4e5969; margin-block: 16px }
+@media (min-width: 1750px) {
+  .layout { padding-left: 90px }
 }
-#loginMessage {
-  margin: 12px 0 0;
-  color: #b42318;
+@media (max-height: 880px) {
+  #guest { width: 400px; padding: 31px 40px 25px }
+  #welcome { font-size: 20px }
+  #enterAccount { height: 32px; font-size: 14px }
 }
-#loginMessage.info {
-  color: #214eb8;
+@media (max-height: 800px) {
+  #guest { width: 340px; padding: 28px 28px 25px; --ctl: 44px; --helper: 13px }
+  #rememberBox { gap: 10px }
+  #guest #sendCode { padding-left: 8px }
+  #login .control { gap: 7px; padding: 0 10px }
+  #loginModes { margin: 18px 0 }
+  #guest #loginModes a { font-size: 15px }
+  #guest #scanLogin { top: 18px; right: 17px }
+  #scanLogin svg { width: 32px }
 }
-#loginMessage:empty {
-  display: none;
+@media (max-width: 1260px) {
+  .layout { padding-right: 36px }
 }
-#qrCode {
-  margin-top: 12px;
-  width: min(225px, 100%);
-  image-rendering: pixelated;
+@media (max-width: 1190px) {
+  #guest { padding-inline: 34px; width: min(400px, 43vw) }
 }
-#scanPanel strong {
-  display: block;
-  font-size: 24px;
-  color: #204dca;
-  margin: 0 auto 15px;
+@media (max-width: 1030px) {
+  .layout { padding-right: 48px; gap: 3vw }
 }
-@media (max-width: 850px) {
-  .sign-in main.wrap {
-    justify-content: center;
-    width: calc(100% - 24px);
-    padding-bottom: 68px;
-  }
-  .sign-in header .wrap {
-    min-height: 70px;
-    width: min(400px, 100% - 32px);
-  }
-  .sign-in header strong {
-    font-size: 20px;
-  }
-  .sign-in .logo {
-    width: 32px;
-    height: 32px;
-    font-size: 18px;
-    border-radius: 9px;
-  }
+@media (max-width: 980px) {
+  #guest { padding-inline: 25px }
+  #rememberBox { gap: 10px }
 }
-@media (max-width: 390px) {
-  #guest {
-    padding: 22px 17px;
-  }
-  #loginOptions {
-    gap: 8px;
-    flex-wrap: wrap;
-  }
+@media (max-height: 710px) and (min-width: 821px) {
+  .layout { padding-block: 16px }
 }
-@media (max-height: 630px) {
-  .sign-in main.wrap {
-    padding-block: 10px 20px;
-  }
-  .sign-in header .wrap {
-    min-height: 60px;
-  }
+@media (max-width: 820px) {
+  .layout { flex-direction: column; padding: 62px 64px 26px; gap: 19px }
+  .slogan { width: min(55vw, 330px) }
+  #guest { width: min(400px, 100%) }
+}
+@media (max-width: 600px) {
+  .layout { padding: 70px 14px 16px; gap: 16px }
+  .slogan { width: min(72vw, 295px) }
+  #guest { padding: 30px 23px 25px; --ctl: 46px; --helper: 13px }
+  #welcome { font-size: 21px }
+  #guest #scanLogin { top: 19px; right: 16px }
+  #login .control { gap: 6px; padding: 0 9px }
+  #guest #sendCode { padding-left: 6px }
+}
+@media (max-width: 360px) {
+  #guest { padding-inline: 16px }
+  #loginOptions, #rememberBox { gap: 6px }
+  #scanLogin svg { width: 32px }
+}
+.recover .public-hero { background: #f2f3f5; align-items: stretch; grid-template-rows: auto 1fr }
+.recover .public-logo {
+  position: static; display: flex; align-items: center; height: 80px; padding-inline: max(3%, (100% - 1280px) / 2);
+  background: white;
+}
+#recoverHeader { display: flex; align-items: center; flex: 1; gap: 10px }
+#recoverHeader > div {
+  margin-left: 28px; border-left: 1px solid #dce3ef; padding-left: 20px;
+  font-size: 17px; font-weight: 600;
+}
+#recoverHeader small { font-size: 12px; font-weight: 400; color: #526480; line-height: 18px }
+#backToLogin { margin-left: auto; color: #204dca; white-space: nowrap }
+.recover .slogan, .recover .benefits, .recover .dock { display: none }
+.recover .layout { padding: 30px 16px 10px; align-items: stretch }
+.recover #guest { width: min(920px, 100%); padding: 30px; border-radius: 12px; box-shadow: none }
+.recover #welcome { font-size: 18px }
+.recover #login, .recover #loginMessage { width: min(364px, 100%); margin: 30px auto 0; --ctl: 44px }
+#recoverRow input { width: 100%; height: 44px; border-color: #818da1 }
+#recoverRow p { margin: 8px 0 16px; color: #4e5969 }
+#recoverRow .security-hint {
+  background: #edf3ff; border-radius: 7px; padding: 10px 12px;
+  margin-top: 0; font-size: 12px; line-height: 20px; color: #214eb8;
+}
+.recover #enterAccount { letter-spacing: normal; height: 40px; font-size: 15px }
+.recover .public-end { background: #f2f3f5; padding-block: 24px }
+@media (max-width: 820px) {
+  .recover .layout { align-items: center; justify-content: flex-start }
+  .recover #guest { padding: 24px 16px }
+  .recover .public-logo img { width: 84px }
+  #recoverHeader > div { margin-left: 8px; border: 0; padding: 0; font-size: 13px }
+  #recoverHeader small { display: none }
+  .recover .layout { padding: 18px 3% 10px }
+}
+@media (max-width: 360px) {
+  #recoverHeader > div { display: none }
 }
