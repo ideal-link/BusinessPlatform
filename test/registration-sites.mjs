@@ -29,6 +29,8 @@ test('个人注册、双站独立开通、退出和撤权', { skip: !(port && ad
   await page.goto(base + '/register/')
   await page.fill('#real', '联调用户')
   await page.fill('#phone', phone)
+  await page.click('#send')
+  await page.getByText(/已模拟发送/).waitFor()
   await page.fill('#code', '666666')
   await page.fill('#pwd', password)
   await page.fill('#again', password)

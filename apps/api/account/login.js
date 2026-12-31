@@ -77,7 +77,16 @@ function initLogin() {
     text('sendCode', left > 0 ? left + ' 秒后重发' : '获取验证码')
     if (left > 0) timer = setTimeout(countdown, 1000)
   }
-  id.oninput = countdown
+  function clearSecrets() {
+    pass.value = el('newPass').value = el('againPass').value = el('smsCode').value = ''
+    visible(false)
+  }
+  id.oninput = () => {
+    generation++
+    clearSecrets()
+    notice('')
+    countdown()
+  }
   function select(next) {
     generation++
     mode = next
@@ -99,8 +108,7 @@ function initLogin() {
     el('codeRow').hidden = el('smsCode').disabled = password
     el('recoverRow').hidden = el('newPass').disabled = el('againPass').disabled = !recover
     el('loginOptions').hidden = recover
-    pass.value = el('newPass').value = el('againPass').value = el('smsCode').value = ''
-    visible(false)
+    clearSecrets()
     id.inputMode = password ? 'text' : 'tel'
     text('enterAccount', recover ? '重置密码' : '登录')
     countdown()
@@ -199,7 +207,7 @@ function initLogin() {
         await new Promise((resolve) => setTimeout(resolve, 1800))
         if (current !== generation) return
         const result = await personal('poll', { scan, secret })
-        if (result.ok) return changed()
+        if (current === generation && result.ok) return changed()
       }
     } catch (error) {
       if (current !== generation) return

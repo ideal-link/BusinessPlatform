@@ -48,6 +48,8 @@ test('个人首屏、注册配置重试和写入响应丢失', { skip: !port }, 
   const password = 'Az1!' + randomBytes(5).toString('hex')
   await p.fill('#real', '断线测试')
   await p.fill('#phone', phone)
+  await p.click('#send')
+  await p.getByText(/已模拟发送/).waitFor()
   await p.fill('#code', '666666')
   await p.fill('#pwd', password)
   await p.fill('#again', password)

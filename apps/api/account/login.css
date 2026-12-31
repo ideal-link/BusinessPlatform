@@ -3,7 +3,7 @@
   min-height: 100svh;
   display: grid;
   grid-template-rows: auto 1fr;
-  background: #dbf0ff url('/landscape.svg') center bottom/cover no-repeat;
+  background: #dbf0ff url('./landscape.svg') center bottom/cover no-repeat;
   font:
     14px/22px Arial,
     'PingFang SC',

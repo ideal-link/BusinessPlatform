@@ -1,7 +1,7 @@
 const $ = (s) => document.querySelector(s),
   root = $('#app'),
   box = $('dialog')
-const site = location.pathname.split('/')[2],
+const site = location.pathname.split('/').at(-1),
   title = site === 'platform' ? '共效社管理平台' : '公悟侯管理平台'
 document.title = title
 const logo =
@@ -68,7 +68,7 @@ function toast(message) {
 }
 const unavailable = '暂时无法验证，请稍后重试'
 async function api(action, data = {}, signal) {
-  const result = await accountRequest('/iam/' + site, { action, ...data }, { site: true, signal })
+  const result = await accountRequest(location.pathname, { action, ...data }, { site: true, signal })
   if (action === 'session' && (!result.me?.account || !Array.isArray(result.rights) ||
       !Array.isArray(result.menus) || !Number.isInteger(result.version)))
     throw Object.assign(Error(unavailable), { uncertain: true })
@@ -82,6 +82,7 @@ function login(message = '', retry) {
   recovery = retry
   loading?.abort()
   loading = null
+  root.inert = false
   checking = null
   seq++
   state = null
@@ -176,6 +177,11 @@ function modal(title, body, save) {
     if (!save || loading) return
     const pending = new AbortController()
     loading = pending
+    // A successful save closes the dialog before session and list revalidation.
+    // Keep the old navigation inactive until both requests have settled.
+    root.inert = true
+    clearTimeout(timer)
+    $('[role=status]').textContent = ''
     const submit = form.querySelector('button.primary')
     submit.disabled = true
     try {
@@ -206,7 +212,10 @@ function modal(title, body, save) {
         error.scrollIntoView({ block: 'nearest' })
       }
     } finally {
-      if (loading === pending) loading = null
+      if (loading === pending) {
+        loading = null
+        root.inert = false
+      }
       submit.disabled = false
     }
   }
@@ -230,6 +239,11 @@ function confirmChange(message, apply) {
 }
 function shell(s) {
   const visible = s.menus.filter((m) => can(m.id + '.view'))
+  if (!visible.length) {
+    root.replaceChildren()
+    root.innerHTML = '<main>暂无可用菜单' + btn('logout', '退出登录') + '</main>'
+    return false
+  }
   if (!menu && location.hash) {
     const target = location.hash.slice(1)
     if (visible.some((m) => m.id === target)) menu = target
@@ -256,13 +270,14 @@ function shell(s) {
   $('nav .selected').scrollIntoView({ block: 'nearest' })
   if (menu === 'account' || menu === 'role') return true
   const current = visible.find((m) => m.id === menu)
+  if (menu === 'frontend' && !current.example && !current.entry) return true
   $('main').innerHTML =
     '<h3>' +
     esc(current.label) +
     '</h3>' +
     (!current.example
       ? '<a href="' +
-        (menu === 'resource' ? '/' + site + '/?resources=1' : esc(current.entry)) +
+        esc('..' + (menu === 'resource' ? '/' + site + '/?resources=1' : current.entry)) +
         '">进入' +
         esc(current.label) +
         ' →</a>'
@@ -298,21 +313,22 @@ async function refresh(poll = false) {
       page = 1
     }
     const lost = menu && !s.rights.includes(menu + '.view')
-    if (box.open && poll) {
-      if (
-        state?.me.account === s.me.account &&
-        !lost &&
-        state.rights.every((k) => s.rights.includes(k))
-      )
-        return
-      toast('权限已变更，本次修改未保存。')
-    }
+    if (box.open && poll) toast('授权或版本已变更，本次修改未保存。')
     box.close()
     box.replaceChildren()
     rows = []
     state = s
     if (lost) toast('当前页面访问权限已取消。')
     if (!shell(s)) return
+    if (menu === 'frontend') {
+      const snapshot = await api('frontends')
+      if (id !== seq) return
+      $('main').innerHTML = '<h3>' + esc(snapshot.label) + '</h3><p>超级管理员　' +
+        (snapshot.current ? display(snapshot.current) : '尚未指定') + '</p>' +
+        (snapshot.allowed ? btn('designate', '指定管理员', 'primary') : '') +
+        btn('reload', '刷新')
+      return
+    }
     const data = await api(menu + 's', { q, page })
     if (id !== seq) return
     if (!data.rows.length && page > 1) {
@@ -350,7 +366,7 @@ async function refresh(poll = false) {
             ((page - 1) * 10 + i + 1) +
             '</td>' +
             (a
-              ? [r.profile.phone, r.profile.name, r.role ? r.roleName : '—', r.by, stamp(r.created)]
+              ? [r.profile.phone, r.profile.name, r.isSuperAdmin ? '超级管理员' : r.roleName + (r.isInitialAdmin ? '（初始管理员）' : ''), r.by, stamp(r.created)]
                   .map(cell)
                   .join('')
               : cell(r.name) +
@@ -363,7 +379,7 @@ async function refresh(poll = false) {
                 (can('account.view') ? btn('members', r.count) : r.count) +
                 '</td>') +
             '<td>' +
-            (edit
+            (edit && !r.isSuperAdmin
               ? btn('status', r.enabled ? '启用' : '禁用', r.enabled ? 'on' : 'off')
               : '<span class="' +
                 (r.enabled ? 'on' : 'off') +
@@ -372,8 +388,8 @@ async function refresh(poll = false) {
                 '</span>') +
             '</td><td>' +
             (a ? btn('detail', '查看') : '') +
-            (edit ? btn('edit', '编辑') : '') +
-            (del ? btn('delete', '删除') : '') +
+            (edit && !r.isSuperAdmin && (a || r.rights.every(k => state.catalog.includes(k))) ? btn('edit', '编辑') : '') +
+            (del && !r.isSuperAdmin ? btn('delete', '删除') : '') +
             (!a && !edit && !del ? '—' : '') +
             '</td></tr>',
         )
@@ -406,6 +422,7 @@ async function commit(op, r, data = {}) {
   let result
   try {
     result = await api(source + '.' + op, {
+      expectedAccount: state.me.account,
       id: r?.id,
       version: r?.version,
       count: r?.count,
@@ -558,12 +575,71 @@ function roleForm(r) {
   box.querySelectorAll('.group').forEach(bindGroup)
 }
 const display = (u) => esc(u.name) + '　' + esc(u.phone)
+async function designationForm() {
+  const session = state
+  const snapshot = await api('frontends')
+  if (session !== state || menu !== 'frontend') return
+  if (!snapshot.allowed) return refresh()
+  const previous = snapshot.current ? display(snapshot.current) : '尚未指定'
+  modal('指定管理员', '<p>当前管理员　' + previous + '</p>' +
+    '<label>姓名或手机号<input id="candidateQuery" maxlength="100"></label>' +
+    '<button type="button" id="searchCandidate">查询</button>' +
+    '<label>候选人<select id="candidate"></select></label>' +
+    '<p>请独立核验身份，注册资料不证明手机号归属。</p>', () => {
+    const selected = choice.selectedOptions[0]
+    if (!selected || !choice.value || choice.disabled) throw Error('请选择候选人')
+    const command = Object.freeze({
+      expectedAccount: session.me.account, userId: choice.value, target: snapshot.target,
+      version: snapshot.version, requestId: crypto.randomUUID(),
+    })
+    const impact = snapshot.current?.id === command.userId ? '同人保存不会撤销会话。' :
+      (snapshot.current ? '原管理员将失去目标站访问权。' : '') +
+      '新任的原角色将解除，须重新登录目标站。'
+    confirmChange('确认指定 ' + selected.textContent + ' 为 ' + snapshot.label + ' 超级管理员？' + impact,
+      async () => {
+        const pending = loading
+        try {
+          const result = await api('frontend.designate', command, pending.signal)
+          if (result.userId !== command.userId || result.target !== command.target)
+            throw Object.assign(Error(unavailable), { uncertain: true })
+        } catch (err) {
+          if (!err.uncertain) throw err
+          if (state !== session) return
+          await refresh()
+          if (state?.me.account === command.expectedAccount)
+            toast('指定结果待核实，请核对最新管理员和审计记录。')
+          return
+        }
+        if (state === session) await refresh()
+      })
+  })
+  const choice = $('#candidate')
+  const query = $('#candidateQuery')
+  const search = $('#searchCandidate')
+  query.oninput = () => choice.replaceChildren()
+  search.onclick = async () => {
+    const q = query.value.trim()
+    choice.replaceChildren()
+    search.disabled = choice.disabled = true
+    try {
+      const result = await api('candidates', { q })
+      if (!choice.isConnected || !box.open || q !== query.value.trim()) return
+      choice.add(new Option(result.more ? '请缩小范围或选择' : '请选择', ''))
+      for (const user of result.users) choice.add(new Option(user.name + '　' + user.phone, user.id))
+    } catch (err) {
+      if (choice.isConnected && box.open) readError(err)
+    } finally {
+      search.disabled = choice.disabled = false
+    }
+  }
+  search.click()
+}
 async function accountForm(r) {
   const request = seq
   let { users, roles, more } = await api('choices')
   if (request !== seq) return
   const active = roles.some((x) => x.id === r?.role)
-  const current = r && !active ? (r.role ? esc(r.roleName) + '（已禁用）' : '未分配') : '请选择'
+  const current = r && !active ? (r.role ? esc(r.roleName) + '（当前不可分配）' : '未分配') : '请选择'
   const user = r
     ? '<span>' + display(r.profile) + '</span>'
     : '<select required id="user"><option value="">请选择已注册用户</option>' +
@@ -678,6 +754,8 @@ document.onclick = async (e) => {
   if (!k || loading || !state) return
   const r = rows[e.target.closest('tr')?.dataset.i]
   try {
+    if (k === 'reload') return refresh()
+    if (k === 'designate' && menu === 'frontend') return await designationForm()
     if (k === 'messages') return toast('暂无新消息')
     if (k === 'example') return toast('仅演示操作可见性')
     if (k === 'profile')
@@ -716,7 +794,7 @@ document.onclick = async (e) => {
           (r.profile
             ? display(r.profile) +
               '\n角色　' +
-              esc(r.role ? r.roleName : '—') +
+              esc(r.isSuperAdmin ? '超级管理员（无需角色）' : r.roleName + (r.isInitialAdmin ? '（初始管理员）' : '')) +
               '\n状态　' +
               (r.enabled ? '启用' : '禁用') +
               '\n创建人　' +

@@ -104,7 +104,10 @@ export function reviewContext(target, candidate, cwd = process.cwd()) {
       /^(test\/|apps\/api\/test\/|packages\/database\/test\/)/.test(p)),
     verifyAccounts: paths.some((p) =>
       /^apps\/api\/(account\/|src\/(auth|access|http)\/|src\/server\.ts$|test\/accounts\.test\.ts$)/.test(p) ||
-      p === 'packages/array-designer/src/account.ts'),
+      p === 'packages/array-designer/src/account.ts' ||
+      inside(p, 'packages/array-designer/src/identity') ||
+      /^apps\/api\/src\/core\/site-(bindings|routes)\.ts$/.test(p) ||
+      /^packages\/contracts\/src\/shared\/(identity|account-directory)\.ts$/.test(p)),
   }
 }
 

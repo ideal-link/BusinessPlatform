@@ -1,3 +1,4 @@
+import { openService } from './site-designation.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomUUID, randomBytes } from 'node:crypto'
@@ -31,6 +32,7 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
   const phone = '13900000991',
     password = 'aB' + randomBytes(6).toString('hex')
   const signup = registration(store, tenant)
+  await signup.send({ phone }, '127.0.0.1')
   const { grant } = await signup.verify({ phone, code: '666666' }, '127.0.0.1')
   await signup.register({
     phone,
@@ -94,22 +96,29 @@ test('三端取数授权使用同一永久账号，独立会话、岗位与历�
   for (const [i, scope] of scopes.entries()) {
     const path = '/api/' + scope + '/resources'
     if (i < 2) {
-      assert.equal(await iam.init(scope, phone), '已完成')
+      if (!i) assert.equal(await iam.init(scope, phone), '已完成')
+      else await openService(store, tenant, phone, password)
       await entries(scopes.slice(0, i + 1))
       await call(path, {}, 401)
       await call('/iam/' + scope, { action: 'login', login: phone, password })
+      if (i === 1) assert.equal((await call('/iam/product', { action: 'roles' })).data.total, 0)
+    }
+    if (i === 0) {
       await call(path, {}, 403)
       const {
         data: {
           rows: [role],
         },
       } = await call('/iam/' + scope, { action: 'roles' })
+      const { data: session } = await call('/iam/' + scope, { action: 'session' })
+      await iam.provision(scope, session.me.account, session.version, ['resource.view', 'resource.reportAccess'])
       await call('/iam/' + scope, {
         action: 'role.edit',
+        expectedAccount: session.me.account,
         id: role.id,
         name: role.name,
         count: 1,
-        version: 1,
+        version: role.version + 1,
         rights: [...role.rights, 'resource.view', 'resource.reportAccess'],
       })
     }

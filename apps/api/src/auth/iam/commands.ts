@@ -1,0 +1,38 @@
+import { z } from 'zod'
+
+export const input = z.strictObject({
+  action: z.enum([
+    'login',
+    'logout',
+    'session',
+    'frontends',
+    'candidates',
+    'accounts',
+    'roles',
+    'members',
+    'choices',
+    'account.create',
+    'account.assign',
+    'account.status',
+    'account.delete',
+    'role.create',
+    'role.edit',
+    'role.status',
+    'role.delete',
+  ]),
+  login: z.string().trim().max(48).optional(),
+  password: z.string().min(1).max(128).optional(),
+  id: z.uuid().toLowerCase().optional(),
+  expectedAccount: z.uuid().optional(),
+  role: z.uuid().optional(),
+  enabled: z.boolean().optional(),
+  version: z.int().optional(),
+  count: z.int().optional(),
+  name: z.string().trim().optional(),
+  description: z.string().trim().optional(),
+  rights: z.array(z.string()).optional(),
+  q: z.string().trim().max(100).default(''),
+  paged: z.boolean().optional(),
+  page: z.int().positive().max(1000000).default(1),
+})
+export type Input = z.infer<typeof input>

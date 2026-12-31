@@ -1,3 +1,4 @@
+import { openService } from './site-designation.mjs'
 import { walkthrough } from './site-menus.mjs'
 import test from 'node:test'
 import { execFileSync } from 'node:child_process'
@@ -38,7 +39,8 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     const init = () => site.init('platform', '13900001001', 'Demo')
     assert.match(await site.init('platform', '13900001001', '1bad'), /失败/)
     assert.equal(await init(), '已完成')
-    await site.init('product', '13900001001', 'Demo')
+    assert.match(await site.init('product', '13900001001', 'Demo'), /指定超级管理员/)
+    await openService(store, tenant, '13900001001', password + 'x', 'Demo')
     const login = (s = 'platform', login = 'demo') =>
       site.run(s, '', { action: 'login', login, password: password + 'x' })
     const p = (await login()).token,
@@ -50,7 +52,7 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     const tree = await custom('platform', p, { action: 'session' })
     assert.deepEqual(
       tree.menus.map((m) => m.label),
-      ['账号管理', '角色管理', '服务前端管理', '系统设置'],
+      ['账号管理', '角色管理'],
     )
     assert.equal(tree.rights.length, 6)
     const create = {
@@ -63,6 +65,9 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
       custom('product', other, { ...create, rights: ['company.review'] }),
       /查看依赖/,
     )
+    const session = await custom('product', other, { action: 'session' })
+    assert.equal(session.me.isSuperAdmin, true)
+    await assert.rejects(sample.provision('product', session.me.account, session.version, create.rights), { code: 403 })
     await custom('product', other, create)
     const product = await custom('product', other, { action: 'roles' })
     assert.deepEqual(product.rows.find((r) => r.name === create.name).permissions, [
@@ -78,6 +83,7 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
       /权限已变更/,
     )
     const [me] = (await call('accounts')).rows
+    assert.equal(me.isInitialAdmin, true)
     await assert.rejects(call('account.delete', { id: me.id, version: 1 }), /请至少保留/)
     const choices = await call('choices')
     const add = { id: choices.users[0].id, role: me.role }
@@ -88,7 +94,7 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     assert.equal(race.filter((x) => x.status === 'fulfilled').length, 1)
     await assert.rejects(call('account.create', add), /重复/)
     let staff = (await login('platform', '13900001002')).token
-    await assert.rejects(call('role.delete', { id: me.role, version: 1, count: 1 }), /数据已变化/)
+    await assert.rejects(call('role.delete', { id: me.role, version: 3, count: 1 }), /数据已变化/)
     await assert.rejects(call('role.create', { name: '😀'.repeat(31), rights: [] }), /30/)
     await assert.rejects(call('role.create', { name: 'test', rights: ['account.edit'] }), /依赖/)
     await call('role.create', { name: '😀'.repeat(30), rights: ['account.view'] })
@@ -118,7 +124,21 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
     )
     await assert.rejects(custom('platform', viewer, create), /权限已变更/)
     await httpCheck(new Accounts(process.env.BP_ACCOUNT_TEST_URL, tenant), password + 'x')
-    await call('role.delete', { id: role.id, version: 1, count: 1 }, staff)
+    // A limited editor cannot promote itself through role changes or assignment.
+    const editorRights = ['account.view', 'account.edit', 'role.view', 'role.edit']
+    await call('role.edit', { id: role.id, name: '受限编辑', rights: editorRights, version: 1, count: 1 }, staff)
+    const editor = await call('session', {}, viewer)
+    assert.deepEqual(editor.catalog.slice().sort(), editorRights.slice().sort())
+    assert.ok(!(await call('choices', {}, viewer)).roles.some(r => r.id === me.role))
+    await assert.rejects(call('account.assign', {
+      id: editor.me.account, expectedAccount: editor.me.account, role: me.role, version: 1,
+    }, viewer), { code: 403 })
+    await assert.rejects(call('role.edit', {
+      id: role.id, name: '受限编辑', rights: [...editorRights, 'role.delete'], version: 2, count: 1,
+    }, viewer), { code: 403 })
+    await assert.rejects(call('role.create', { name: '越权', rights: ['account.view', 'account.delete'] }, viewer), { code: 403 })
+    assert.deepEqual(await call('session', {}, viewer), editor)
+    await call('role.delete', { id: role.id, version: 2, count: 1 }, staff)
     await assert.rejects(call('session', {}, viewer), /当前后台访问权限已失效/)
     const admin = (await call('roles', {}, staff)).rows[0]
     const grant = {
@@ -128,7 +148,12 @@ test('双站登录、交接、撤权和独立会话', { skip: !process.env.BP_AC
       rights: [...admin.rights, 'resource.view'],
       count: 1,
     }
-    await call('role.edit', grant, staff)
+    const before = await call('session', {}, staff)
+    await assert.rejects(call('role.edit', grant, staff), { code: 403 })
+    await assert.rejects(call('role.edit', { ...grant, expectedAccount: me.id }, staff), { code: 409 })
+    assert.deepEqual(await call('session', {}, staff), before)
+    await site.provision('platform', before.me.account, before.version, ['resource.view'])
+    await assert.rejects(site.provision('platform', before.me.account, before.version, ['resource.view']), { code: 409 })
     const op = { right: 'resource.view', execute: async () => true }
     assert.equal(await site.run('platform', staff, { action: 'session' }, op), true)
     await call('role.edit', { ...grant, version: admin.version + 1, rights: admin.rights }, staff)
@@ -175,6 +200,10 @@ async function httpCheck(store, password) {
     assert.equal((await request('/iam/platform', { action: 'roles' }, cookie)).statusCode, 403)
     assert.equal((await request('/api', { op: 'platformCatalog' }, cookie)).statusCode, 403)
     assert.equal((await request('/api/platform/resources', {}, cookie)).statusCode, 403)
+    assert.equal((await request('/api/platform/resources', { op: 'productCatalog' }, cookie)).statusCode, 400)
+    for (const payload of [{ actor: 'admin' }, { postId: 'other' }, { tenant: 'other' }, { userId: 'other' }]) {
+      assert.equal((await request('/api/platform/resources', payload, cookie)).statusCode, 403)
+    }
   } finally {
     await server.close()
   }

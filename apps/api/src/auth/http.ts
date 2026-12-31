@@ -1,16 +1,15 @@
 import { personalRoutes, personalPrefix, personalInput, type PersonalPortal } from './personal.ts'
 import { registration } from './registration/service.ts'
 import { createSites, readCookie } from './sites.ts'
-import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { adminSites, type AccountMe, type UserDirectory } from '@ideal-link/contracts/shared'
+import { configuredAuthority, type DesignationAdapter } from './site-designation.ts'
+import { siteBindings, type Contributions } from '../core/site-bindings.ts'
+import { installAccountPages, type PageBuilds } from './account-pages.ts'
+import { defaultMenus, managementMenus } from './site-menus.ts'
 import { personalLogin, type SendCode } from './personal-login.ts'
-import { resolve } from 'node:path'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z, ZodError } from 'zod'
 import { actors, type Org } from '@ideal-link/contracts/model'
-import { platformRoutes } from '@ideal-link/contracts/platform'
-import { productRoutes } from '@ideal-link/contracts/product'
-import { accountDirectory } from '../paths.ts'
 import { HttpException } from '@nestjs/common'
 import type { SiteMenus } from './site-menus.ts'
 import { SiteAccess, type Site } from './iam.ts'
@@ -31,22 +30,12 @@ const manage = z.strictObject({
 
 // The client may select one of its own posts. It never supplies a person,
 // administrative principal, tenant, or the identity used by the SDK.
-function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply, app?: string) {
+function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply, site?: Site, app?: string) {
   const body = req.body as Record<string, unknown>
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return reply.code(400).send({ error: 'INVALID_BODY' })
   if (Object.hasOwn(body, 'actor')) return reply.code(403).send({ error: 'IDENTITY_FORBIDDEN' })
-  const url = req.routeOptions.url
-  const legacy = url === '/api'
-  const inScope = (routes: Record<string, string>) =>
-    legacy
-      ? typeof body.op === 'string' && Object.hasOwn(routes, body.op)
-      : Object.values(routes).includes(url ?? '')
-  const role = inScope(platformRoutes)
-    ? 'platform-admin'
-    : inScope(productRoutes)
-      ? 'product-admin'
-      : 'admin'
+  const role = site ? site + '-admin' : 'admin'
   if (app && role !== (app === 'enterprise' ? 'admin' : app + '-admin'))
     return reply.code(403).send({ error: 'SITE_FORBIDDEN' })
   const { postId, ...rest } = body
@@ -68,6 +57,12 @@ function bindOperation(req: FastifyRequest, user: Account, reply: FastifyReply, 
   req.body = { ...rest, actor }
 }
 
+export type IdentityAdapters = {
+  designation?: DesignationAdapter
+  sites?: Contributions
+  pages?: PageBuilds
+}
+
 export async function installAccounts(
   server: FastifyInstance,
   store: Accounts,
@@ -76,6 +71,7 @@ export async function installAccounts(
   menus?: SiteMenus,
   sendCode?: SendCode,
   portal?: PersonalPortal,
+  adapters: IdentityAdapters = {},
 ) {
   const { routes: personalActions, deployed, assets } = personalRoutes(portal)
   const sites = createSites(external)
@@ -102,32 +98,30 @@ export async function installAccounts(
   const publicActions = new Set([
     '/auth/personal',
     '/auth/register/config',
+    '/auth/register/send',
     '/auth/register/verify',
     '/auth/register',
   ])
-  const files = new Map([
-    ['/account', 'index.html'],
-    ['/account.css', 'style.css'],
-    ['/account.js', 'app.js'],
-    ['/account-request.js', 'request.js'],
-    ['/login.js', 'login.js'],
-    ['/login.css', 'login.css'],
-    ['/landscape.svg', 'landscape.svg'],
-    ['/qr.js', createRequire(import.meta.url).resolve('qrcode-generator')],
-  ])
-  if (signup) {
-    files.set('/register/', 'register/index.html')
-    files.set('/register/main.js', 'register/main.js')
-    files.set('/register/main.css', 'register/main.css')
+  const bindings = siteBindings(adapters.sites)
+  const configuredSites = new Set<Site>()
+  const directory = { ...(menus ?? defaultMenus) }
+  for (const site of adminSites) {
+    const contribution = adapters.sites?.[site]
+    if (contribution) {
+      configuredSites.add(site)
+      if (menus) throw Error('AMBIGUOUS_SITE_MENUS')
+      directory[site] = [...managementMenus, ...contribution.menus]
+    }
   }
-  const iam = process.env.BP_SITE_IAM === '1' ? new SiteAccess(store, menus) : null
+  const iam = process.env.BP_SITE_IAM === '1' ? new SiteAccess(
+    store, directory, configuredAuthority(adapters.designation),
+    adapters.designation && Object.freeze({ ...adapters.designation.relation }),
+  ) : null
+  const pages = await installAccountPages(server, !!signup, iam ? adminSites : [], adapters.pages)
   const siteKey = (req: FastifyRequest, s: Site) => name(req) + '_' + s
   if (iam) {
-    files.set('/iam.js', 'iam.js')
-    files.set('/iam.css', 'iam.css')
-    for (const s of ['platform', 'product'] as const) {
+    for (const s of adminSites) {
       const path = '/iam/' + s
-      files.set(path, 'iam.html')
       endpoint('POST', path, async (req, res) => {
         const key = siteKey(req, s)
         const result = (await iam.run(s, readCookie(req, key), req.body)) as Record<string, unknown>
@@ -152,29 +146,20 @@ export async function installAccounts(
       })
     }
   }
-  for (const [path, file] of files) {
-    const content = await readFile(resolve(accountDirectory, file))
-    const mime = file.endsWith('.html')
-      ? 'text/html'
-      : file.endsWith('.js')
-        ? 'text/javascript'
-        : file.endsWith('.svg')
-          ? 'image/svg+xml'
-          : 'text/css'
-    server.get(path, async (_req, res) => res.type(mime + '; charset=utf-8').send(content))
-  }
   server.addHook('onRequest', async (req, res) => {
     const route = req.routeOptions.url ?? ''
     const site = sites.identify(req)
     if (!site) return res.code(403).send({ error: '域名未获授权' })
     const { origin, app } = site
-    const satellite = app === 'platform' || app === 'product' ? app : undefined
+    const satellite = app === 'enterprise' ? undefined : app
     if (app && sites.origins && req.method === 'GET') {
       if (route === '/auth/return' || route === '/auth/authorize') return
+      if (satellite && route === '/register/' && signup)
+        return res.redirect(sites.origins.enterprise + '/register/')
       if (satellite && route === '/account')
         return res.redirect(sites.origins.enterprise + '/account')
       if (satellite && route === '/') return res.redirect('/' + satellite + '/')
-      for (const other of ['platform', 'product'] as const) {
+      for (const other of adminSites) {
         if (app !== other && (route === '/' + other || route === '/' + other + '/'))
           return res.redirect(sites.origins[other] + '/')
       }
@@ -197,13 +182,8 @@ export async function installAccounts(
         if (app && route !== '/iam/' + app) return res.code(403).send({ error: '站点不匹配' })
         return
       }
-      if (
-        route === '/api' ||
-        route.startsWith('/api/platform/') ||
-        route.startsWith('/api/product/')
-      )
-        return
-      for (const s of ['platform', 'product'] as const) {
+      if (route === '/api' || bindings.owner(route)) return
+      for (const s of adminSites) {
         if (route === '/' + s || route === '/' + s + '/') {
           if (app && app !== s) return res.code(403).send()
           if ((req.query as { resources?: string }).resources !== '1')
@@ -219,15 +199,16 @@ export async function installAccounts(
       }
       if (
         route.endsWith('/assets/:file') &&
-        ['platform', 'product'].includes((req.params as { app: string }).app)
+        adminSites.some((s) => s === (req.params as { app: string }).app)
       )
         return
     }
-    if (
-      (files.has(route) && req.method === 'GET') ||
-      ((route === '/auth/login' || publicActions.has(route)) && req.method === 'POST')
-    )
+    if (pages.has(route) && req.method === 'GET') {
+      const owner = pages.get(route)
+      if (app && owner !== 'shared' && owner !== app) return res.code(404).send()
       return
+    }
+    if ((route === '/auth/login' || publicActions.has(route)) && req.method === 'POST') return
     const user = await store.session(token(req))
     const page = req.method === 'GET' && !route.startsWith('/auth/') && !route.startsWith('/api')
     const denied = () => res.code(403).send({ error: '当前账号无权访问' })
@@ -246,12 +227,9 @@ export async function installAccounts(
         ((route === '/' && req.url === '/?personal') ||
          (route === '/assets/:file' && assets.has(req.url)))) return
       const path = app ? '/' + app : req.url.split('?')[0]
-      const allowed =
-        path === '/platform' || path.startsWith('/platform/')
-          ? user.roles.includes('platform-admin')
-          : path === '/product' || path.startsWith('/product/')
-            ? user.roles.includes('product-admin')
-            : user.roles.includes('admin') || !!user.employee
+      const backend = adminSites.find((s) => path === '/' + s || path.startsWith('/' + s + '/'))
+      const allowed = backend ? user.roles.includes(backend + '-admin') :
+        user.roles.includes('admin') || !!user.employee
       if (!allowed) return res.redirect('/account')
     }
   })
@@ -265,26 +243,23 @@ export async function installAccounts(
           return res.code(403).send({ error: 'PERSONAL_FORBIDDEN' })
         return
       }
-      if (iam) {
-        const body = req.body as { op?: string; input?: { op?: string } }
-        if (!body || typeof body !== 'object' || Array.isArray(body))
-          return res.code(400).send({ error: 'INVALID_BODY' })
-        const url = req.routeOptions.url
-        for (const s of ['platform', 'product'] as const) {
-          const routes = s === 'platform' ? platformRoutes : productRoutes
-          const op =
-            url === '/api' ? body?.op : Object.entries(routes).find(([, path]) => path === url)?.[0]
-          if (typeof op !== 'string' || !Object.hasOwn(routes, op)) continue
+      const body = req.body as { op?: string; input?: { op?: string } }
+      if (!body || typeof body !== 'object' || Array.isArray(body))
+        return res.code(400).send({ error: 'INVALID_BODY' })
+      if (['tenant', 'tenantId', 'accountId', 'userId', 'employee', 'companyId', 'principal']
+          .some(key => Object.hasOwn(body, key)))
+        return res.code(403).send({ error: 'IDENTITY_FORBIDDEN' })
+      const s = bindings.owner(path, body.op)
+      if (s && path !== '/api' && Object.hasOwn(body, 'op'))
+        return res.code(400).send({ error: 'INVALID_BODY' })
+      // A configured action list limits both IAM and legacy administrator sessions.
+      if (s && (iam || configuredSites.has(s))) {
+        const right = bindings.right(s, path, body.op, body.input?.op)
+        if (!right) return res.code(403).send({ error: '未登记操作' })
+        if (iam) {
           const app = sites.identify(req)?.app
           if ((app && app !== s) || Object.hasOwn(body, 'actor') || Object.hasOwn(body, 'postId'))
             return res.code(403).send({ error: '无访问权限' })
-          const action = op === s + 'Catalog' ? 'view' : body.input?.op
-          if (
-            !action ||
-            !['view', 'publish', 'grant', 'revoke', 'reportAccess'].includes(action) ||
-            (action === 'view' && op !== s + 'Catalog')
-          )
-            return res.code(403).send({ error: '未登记操作' })
           req.body = { ...body, actor: s + '-admin' }
           siteGuards.set(req, async (execute) => {
             try {
@@ -293,7 +268,7 @@ export async function installAccounts(
                 readCookie(req, siteKey(req, s)),
                 { action: 'session' },
                 {
-                  right: 'resource.' + action,
+                  right,
                   execute: async (user) => {
                     bindAccount(requestIds(req), user)
                     return execute()
@@ -307,14 +282,14 @@ export async function installAccounts(
           })
           return
         }
-        if (url === '/api') {
-          const user = await store.session(token(req))
-          if (user) current.set(req, user)
-        }
+      }
+      if (iam && path === '/api') {
+        const user = await store.session(token(req))
+        if (user) current.set(req, user)
       }
       const user = current.get(req)
       if (!user || user.must_change) return res.code(401).send({ error: '请登录' })
-      return bindOperation(req, user, res, sites.identify(req)?.app)
+      return bindOperation(req, user, res, s, sites.identify(req)?.app)
     }
   })
   function endpoint(
@@ -363,7 +338,7 @@ export async function installAccounts(
     })
     endpoint('GET', '/auth/return', async (req, res) => {
       const target = sites.identify(req)?.app
-      if (target !== 'platform' && target !== 'product') return res.code(403).send()
+      if (!target || target === 'enterprise') return res.code(403).send()
       const session = sites.redeem(req, target)
       const user = session && (await store.session(session))
       if (!user || user.must_change) return res.redirect('/')
@@ -379,6 +354,9 @@ export async function installAccounts(
     if (!signup) throw new AccountError(403, '注册未开放')
     return signup
   }
+  endpoint('POST', '/auth/register/send', async (req) =>
+    activeRegistration().send(req.body, req.ip),
+  )
   endpoint('POST', '/auth/register/verify', async (req) =>
     activeRegistration().verify(req.body, req.ip),
   )
@@ -417,7 +395,7 @@ export async function installAccounts(
       applications: iam ? await iam.applications(user.user_id) : undefined,
       posts,
       origins: sites.identify(req)?.app ? sites.origins : undefined,
-    }
+    } satisfies AccountMe<(typeof posts)[number]>
   })
   endpoint('GET', '/auth/users', async (req) => {
     if (!current.get(req)?.owner) throw new AccountError(403, '无权管理账号')
@@ -426,7 +404,7 @@ export async function installAccounts(
       users: await store.list(),
       people: directory.people.map(({ id, name }) => ({ id, name })),
       posts: actors(directory),
-    }
+    } satisfies UserDirectory<ReturnType<typeof actors>[number]>
   })
   endpoint('POST', '/auth/users', async (req) => {
     const by = current.get(req)!

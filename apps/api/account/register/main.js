@@ -4,7 +4,7 @@ let enabled = false,
   grant = '',
   verified = ''
 const error = (msg) => ($('error').textContent = msg)
-const post = (path, data) => accountRequest('/auth/' + path, data)
+const post = (path, data) => accountRequest('../auth/' + path, data)
 function view(id) {
   for (const page of ['extra', 'personal', 'result']) $(page).hidden = page !== id
   $('steps').hidden = !['personal', 'extra'].includes(id)
@@ -27,15 +27,44 @@ function action(id, event, fn) {
     } finally {
       for (const field of $(id).elements) field.disabled = false
       btn.disabled = false
+      updateSend()
     }
   }
 }
-$('login').onclick = $('enter').onclick = () => location.replace('/account')
+$('login').onclick = $('enter').onclick = () => location.replace('../account')
 $('show').onclick = () => {
   $('pwd').type = $('pwd').type === 'password' ? 'text' : 'password'
   $('show').textContent = $('pwd').type === 'password' ? '显示' : '隐藏'
 }
+const resendAt = new Map()
+let timer
+function updateSend() {
+  clearTimeout(timer)
+  const remaining = Math.ceil(((resendAt.get($('phone').value) || 0) - Date.now()) / 1000)
+  $('send').disabled = remaining > 0
+  $('send').textContent = remaining > 0 ? remaining + ' 秒后重新发送' : '获取验证码'
+  if (remaining > 0) timer = setTimeout(updateSend, 1000)
+}
+$('send').onclick = async () => {
+  const phone = $('phone').value
+  if (!enabled || !$('phone').reportValidity()) return
+  $('send').disabled = $('phone').disabled = $('personal').querySelector(':scope > button').disabled = true
+  try {
+    const result = await post('register/send', { phone })
+    if (result.sent !== true) throw Error('发送结果待核实')
+    resendAt.set(phone, Date.now() + 60_000)
+    grant = verified = $('code').value = ''
+    error('已模拟发送，请输入测试验证码')
+    $('code').focus()
+  } catch (err) {
+    error(err.message)
+  } finally {
+    $('phone').disabled = $('personal').querySelector(':scope > button').disabled = false
+    updateSend()
+  }
+}
 $('phone').oninput = () => {
+  updateSend()
   verified = grant = $('code').value = ''
   $('extra').reset()
 }
@@ -137,7 +166,7 @@ action('extra', 'onsubmit', async () => {
   document.querySelector('#result p').textContent = '正在登录个人账号…'
   try {
     await post('login',{login,password})
-    location.replace('/account')
+    location.replace('../account')
   } catch {
     $('enter').hidden=false
     document.querySelector('#result p').textContent = '自动登录失败，请使用手机号和刚设置的密码登录账号中心。'
@@ -149,9 +178,14 @@ async function loadConfig() {
   error('正在加载注册配置…')
   try {
     const config = await post('register/config', {})
-    if (config.enabled === false) return location.replace('/account')
+    if (config.enabled === false) return location.replace('../account')
     if (config.enabled !== true || !config.agreementVersion) throw Error()
     agreementVersion = config.agreementVersion
+    if (config.agreementUrl) {
+      const url = new URL(config.agreementUrl)
+      if (url.protocol !== 'https:' || url.username || url.password) throw Error()
+      $('terms').onclick = () => window.open(url.href, '_blank', 'noopener,noreferrer')
+    }
     enabled = true
     view('personal')
   } catch {

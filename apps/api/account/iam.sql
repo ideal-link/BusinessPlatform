@@ -81,3 +81,18 @@ ALTER TABLE bp_auth.site_session DROP CONSTRAINT IF EXISTS site_session_tenant_s
 ALTER TABLE bp_auth.site_session ADD CONSTRAINT site_session_tenant_site_fkey
  FOREIGN KEY(tenant,site) REFERENCES bp_auth.site_policy_revision;
 COMMIT;
+
+-- Identity v4. A historical first account never implies a designation.
+BEGIN;
+ALTER TABLE bp_auth.site_policy_revision ADD COLUMN IF NOT EXISTS super_account uuid;
+DO $$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint
+   WHERE conrelid='bp_auth.site_policy_revision'::regclass AND conname='designated_site_account') THEN
+  ALTER TABLE bp_auth.site_policy_revision ADD CONSTRAINT designated_site_account
+   FOREIGN KEY(tenant,site,super_account) REFERENCES bp_auth.site_account(tenant,site,id);
+ END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS site_designation_request
+ ON bp_auth.site_event(tenant,site,(detail->>'requestId')) WHERE action='frontend.designate';
+COMMIT;

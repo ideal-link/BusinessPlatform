@@ -50,6 +50,7 @@ test('注册凭证、租户、事务、资料加密和新账号权限', { skip: 
   const other = await start(tenant + 'b')
   const verify = { phone, code: '666666' }
   await call('register/verify', verify, 403, 'https://invalid.test')
+  await call('register/send', { phone })
   await call('register/verify', { ...verify, code: '111111' }, 400)
   const { grant } = await call('register/verify', verify)
   const data = {
@@ -77,6 +78,9 @@ test('注册凭证、租户、事务、资料加密和新账号权限', { skip: 
   const race = await Promise.all([call('register', data, null), call('register', data, null)])
   assert.deepEqual(race.sort(), [200, 410])
   await call('register', data, 410)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 61_000)
+  await call('register/send', { phone })
   const repeated = await call('register/verify', verify)
   await call('register', { ...data, ...repeated, password: 'aB' + secret().slice(0, 18) }, 409)
   const rows = async (sql) => (await pool.query(sql, [tenant])).rows
@@ -106,8 +110,8 @@ test('注册凭证、租户、事务、资料加密和新账号权限', { skip: 
   await call('users', undefined, 403)
   await call('logout', {})
   await call('me', undefined, 401)
-  await call('register/verify', verify)
-  await call('register/verify', verify)
+  await call('register/verify', verify, 400)
+  await call('register/verify', verify, 400)
   await call('register/verify', verify, 429)
   const send = { action: 'send', phone, purpose: 'login' }
   const sms = { action: 'login', ...verify }
@@ -161,6 +165,7 @@ test('注册凭证、租户、事务、资料加密和新账号权限', { skip: 
   process.env.NODE_ENV = 'production'
   const closed = await start(tenant + 'c')
   assert.equal((await closed('register/config', {})).enabled, false)
+  await closed('register/send', { phone }, 403)
   await closed('register/verify', verify, 403)
   await closed('personal', send, 503)
   await closed('personal', sms, 503)

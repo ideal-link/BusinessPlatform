@@ -5,6 +5,8 @@ import { resolve, relative, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import './review-context.test.mjs'
+import './shared-identity.test.mjs'
+import './account-entry.test.mjs'
 
 async function manifest(folder) {
   return JSON.parse(await readFile(resolve(folder, 'package.json'), 'utf8'))
