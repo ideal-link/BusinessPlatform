@@ -6,15 +6,23 @@
 
 1. 按 [统一账号](accounts.md) 完成基础建表、建号和首次改密。备份 bp_auth，使用应用数据库角色对同一库先执行最新版 apps/api/account/schema.sql，再执行 apps/api/account/iam.sql。增量脚本可以重复执行。旧站点 JSONB 按下节升级，固定管理员角色不会转换为本站授权。
 2. 执行 pnpm run build。统一注册源尚未提供资料同步时，授权实施人员核实注册用户及其手机号后运行下列命令。自助注册用户自动进入管理员的开通候选，无需手工导入。下述资料文件仅适用于历史账号。资料文件为 JSON 数组，每项包含 login、name、phone 三个字符串。login 必须是已有登录名，phone 为 11 位数字。文件不要提交到 Git。仅支持首次绑定，重复、未知账号或号码冲突整批回滚。绑定递增身份版本，旧登录需重新认证。
-3. 分站初始化。下例中的两个变量为已经核验的负责人手机号。需要初始别名时可在对应手机号后追加一个参数。别名不改变密码。两站均显示已完成后再开放。处理中的请求稍后查看，已完成重复执行不会恢复权限。
+3. 仅初始化来源站。目标站必须由上级后台指定超级管理员。已有 V3 目标站升级后也须完成指定，原首账号、固定角色和别名均不自动获得此身份。启用前安排停写与开通窗口，未指定时目标站会话、登录和账号中心入口均不可用。
 4. 在预发环境设置 BP_SITE_IAM=1 并重启服务，分别从 /iam/platform 和 /iam/product 登录。独立域名部署时使用各站自己的域名。检查账号、角色两页，配置接任者，按名单重新开通。确认数组权限后从数组管理进入原业务页。原来的固定管理员角色不赋予新站点授权。
 5. 切换前核对双站人员、权限、账号中心及企业端回归结果。若回退须先暂停访问，核对旧固定角色范围，撤销站点会话并按既有部署流程恢复旧配置。停用开关会重新使用旧授权，未经核对不可用作日常权限恢复。
 
 ```sh
 node apps/api/build/src/auth/identity-profile.js < "$VERIFIED_PROFILES"
 node apps/api/build/src/auth/site-init.js platform "$PLATFORM_PHONE"
-node apps/api/build/src/auth/site-init.js product "$PRODUCT_PHONE"
 ```
+
+## V4 跨站指定
+
+1. 核对来源站独立角色、本站账号 ID 和策略版本，通过下文部署命令向来源管理员追加 `frontend.view frontend.edit`。在服务环境变量 `BP_SITE_DESIGNATORS` 配置 JSON 数组，各项仅含 tenant、accountId、target。accountId 是来源站账号 UUID，target 为 product。空名单禁止执行，名单变化要重新装配服务。不得以手机号、账号名或统一用户 ID 授权。
+2. 兼容关系为 platform 到 product。宿主可传 `auth.adapters.designation`，其中 relation 提供 source、target、targetLabel、issuerLabel，acceptedSources 须明确接受来源，policy.allows 只能收窄部署范围。来源目录需包含真实 frontend 菜单和查看、编辑权限。示例菜单不执行指定。只持查看权时只返回当前配置。
+3. 来源站通过 `POST /iam/platform` 的 frontends 获取目标及版本，candidates 查询候选。高权限开通前独立核验候选人。提交 frontend.designate 时传 target、userId、目标 version、来源 expectedAccount 及一次确认唯一的 requestId。仅首次开通可选 alias。目标站的超级管理员不绑定角色，具有本站完整目录权限，本级不得编辑、停用或删除。原有普通管理员的权限保留，升级时必须人工复核。
+4. 来源策略先锁，目标策略后锁。同人保存不推进目标版本，换人解除新任原角色、删除旧任本站账号并使双方目标站会话失效。个人账号及其他站不受影响。响应丢失后复核来源身份和目标快照，禁止自动重放。经再次授权的同参请求可取原回执，异参冲突，旧回执不能替代最新状态。
+
+V4 在 iam.sql 末尾增加可空的 super_account 和同租户同站外键。site_event 上新增指定请求唯一索引，指定记录、人员标识、授权及回执仅供身份审计和幂等，不进入经营取数、公共事件或日志。重复升级不覆盖已有指定。任何租户已有指定时，iam-rollback.sql 拒绝降级。保持停写并核对增量，按已验证的一致备份恢复，禁止清空指定字段强行回退。
 
 ## 身份基础设施升级至 V3
 
@@ -22,7 +30,7 @@ node apps/api/build/src/auth/site-init.js product "$PRODUCT_PHONE"
 
 - 同一租户内，统一账号的 `user_id` 是永久 UUID。登录名和手机号只用于身份验证和授权范围内的人员查找。三端管理员命令在服务端绑定 `account:<user_id>`。站点账号的 `id` 只用于本站授权与会话，`site_event.actor` 保存统一账号 UUID。通过事件的 traceId、commandId 和 revision 追溯操作，业务模块不访问账号表。
 - 企业账号的 employee 指向企业人员，postId 是其所选岗位。岗位命令仍由服务端核验当时的有效任职，业务事件保留原始人员、岗位及组织版本。历史管理员事件查询和订阅投递时，在本租户将旧登录名映射到 UUID，找不到则返回 `account:unresolved`。保留历史原始记录，禁止把底层旧记录直接对外发布。
-- 开关开启时，`GET /auth/me` 的 applications 列出有效后台，roles 只保留企业管理角色。个人中心和企业端共享此结果。站点账号、统一账号、启用角色及已登记查看权限必须同时有效。进入后台仍须独立登录，接口按具体动作复核。关闭开关时沿用旧角色及原三域登录契约。
+- 开关开启时，`GET /auth/me` 的 applications 列出有效后台，roles 只保留企业管理角色。个人中心和企业端共享此结果。本站和统一账号都必须有效。普通账号需要启用角色和已登记的查看权限，指定管理员从本站目录取得权限。进入后台仍须独立登录，接口按具体动作复核。关闭开关时沿用旧角色及原三域登录契约。
 
 ### 技术私有数据
 
@@ -42,7 +50,21 @@ node apps/api/build/src/auth/site-init.js product "$PRODUCT_PHONE"
 2. 使用遇错停止的数据库迁移流程依次执行 `apps/api/account/schema.sql` 和 `iam.sql`。即使关闭站点开关，也需升级基础 schema 以补齐永久 ID。已有 ID 保持不变。V3 只导入首次创建版本行的站点，重复执行不会从旧快照覆盖新写入。保留 site_session 和 site_event。发生唯一性或外键错误时维持停写，核对备份和冲突记录后再执行。
 3. 完成构建后，按租户使用原有的 DATABASE_URL、BP_TENANT、BP_DOCUMENT_KEY 执行 `node apps/api/build/src/auth/index-profiles.js`。每次事务处理最多 100 份尚未建索引的 V1 密文资料。按租户和用途为姓名片段建立带密钥的检索标记。标记可揭示同租户内重复片段，须与密文同等保护。失败后可续跑。新注册用户在注册事务内生成标记。核对待建索引数为零，并抽查姓名和手机号查找。
 4. 比对上述统计及账号、角色、权限键集合，核对旧账号登录、别名、跨站隔离、权限拒绝和审计事件 ID。验证完成后启动新版本。不要同时运行读写新旧结构的实例。
-5. 需回到旧站点版本时再次停写并完整备份，执行 `apps/api/account/iam-rollback.sql`。脚本将全部租户现有关系重新生成旧策略，包含升级后修改，撤销站点会话，恢复旧外键，再清空五张 V3 关系表。保留永久账号 ID 和审计历史。比对最新备份的数量、授权和版本后部署旧程序，要求重新登录。回退失败则保持停写，从最近一次一致备份恢复。旧版缺少统一事件脱敏，恢复对外服务前需单独确认隐私风险。
+5. 仅在全库无 V4 指定且需回到旧站点版本时再次停写并完整备份，执行 `apps/api/account/iam-rollback.sql`。脚本将全部租户现有关系重新生成旧策略，包含升级后修改，撤销站点会话，恢复旧外键，再清空五张 V3 关系表。保留永久账号 ID 和审计历史。比对最新备份的数量、授权和版本后部署旧程序，要求重新登录。回退失败则保持停写，从最近一次一致备份恢复。旧版缺少统一事件脱敏，恢复对外服务前需单独确认隐私风险。
+
+## 首次授予额外操作
+
+来源站初始管理员仅有六项账号和角色权限。在独立部署审批后，由实施人员核对租户、本站账号 ID、策略版本、独立角色和新增权限清单。默认目录可通过以下部署命令授予额外资源权限，HTTP 不提供该入口。
+
+```sh
+node apps/api/build/src/auth/site-provision.js platform "$SITE_ACCOUNT_ID" "$SITE_VERSION" resource.view
+# 如需指定能力，以最新策略版本单独追加以下两项
+node apps/api/build/src/auth/site-provision.js platform "$SITE_ACCOUNT_ID" "$SITE_VERSION" frontend.view frontend.edit
+```
+
+使用受控环境中的 DATABASE_URL 和 BP_TENANT。仅接受有效完整管理员和只关联该账号的角色。拒绝旧版本、共享角色、无效权限和缺失查看依赖。新增后角色及策略版本递增，记录 role.provision 私有审计，实施人由审批记录追溯。核实会话及审计，同一集合按新版本复核不会重复写。需要撤销时按原权限清单通过有权管理员执行，保留历史。自定义目录须使用同一可信目录的 SiteAccess.provision。
+
+页面和适配接口见[公共身份接入指南](shared-identity.md)。
 
 ## 接口和一致性
 
@@ -53,6 +75,8 @@ node apps/api/build/src/auth/site-init.js product "$PRODUCT_PHONE"
 | login / session / logout | 登录传 login、password。session 返回 me、rights、version、按站点排序的 menus 和角色编辑者可配置的 catalog |
 | accounts / roles | page 从 1 开始，固定 10 条。账号可传 q，姓名和手机号独立匹配 |
 | members / choices | 成员传角色 id，需要账号与角色查看权，paged=true 返回 rows 和 more。候选人按 q 查询，需账号编辑权。均支持 page，从 1 开始，每页 10 条 |
+| frontends / candidates | 在来源站获取目标快照或按 q、page 查询候选人，查询候选另需编辑权和指定范围 |
+| frontend.designate | 来源站 expectedAccount、目标 target、候选 userId、目标 version、确认 requestId，首次开通可传别名 alias |
 | account.create / account.assign | 创建传注册用户 id、role。改派传站点账号 id、role、version |
 | role.create / role.edit | name、description、rights。编辑另传 id、version、count |
 | account.status / role.status | id、version、enabled，角色另传 count |
@@ -62,9 +86,9 @@ node apps/api/build/src/auth/site-init.js product "$PRODUCT_PHONE"
 
 ### 站点目录与授权
 
-服务端通过 `startServer` 的 `auth.menus` 或 `installAccounts` 的第五个参数接收两站有序目录，契约见 `apps/api/src/auth/site-menus.ts`。未提供目录时沿用账号管理、角色管理和已接入的数组操作。每个菜单的 id 须在本站唯一，actions 必须包含 view，业务入口 entry 使用本站路径。接入前需在业务模块完成对应接口的逐操作授权，并补充拒绝用例。新增菜单不会自动写入历史角色，禁止复用已下线的编码。
+服务端通过 `startServer` 的 `auth.menus` 或 `installAccounts` 的第五个参数接收两站有序目录，契约见 `apps/api/src/auth/site-menus.ts`。默认目录包含账号管理、角色管理和已接入的数组操作。来源站另含服务前端管理，未授权时不可见。每个菜单的 id 须在本站唯一，actions 必须包含 view，业务入口 entry 使用本站路径。接入前需在业务模块完成对应接口的逐操作授权，并补充拒绝用例。新增菜单不会自动写入历史角色，禁止复用已下线的编码。
 
-角色编辑者可配置本站全部开放项。其余用户只收到自己能访问的菜单和动作，角色查看者还可通过角色列表 permissions 读取所查看角色的授权摘要。左侧导航始终按本人查看权过滤。站点目录由服务端启动时校验，发布前应先在隔离环境验证，失败时保留上一版本部署。回退时恢复成套的目录与程序，复核下线权限及用户会话。
+角色编辑者只能授予自己当前持有的本站有效权限。角色创建、编辑、启用，账号开通、改派和重新启用均在策略锁内复核。越界授权返回 403，保留原版本并记录拒绝审计。管理表单可带 expectedAccount 拒绝换号后的旧操作。所有用户只收到本人有权访问的菜单和动作，角色查看者还可通过角色列表 permissions 读取所查看角色的授权摘要。左侧导航始终按本人查看权过滤。站点目录由服务端启动时校验，发布前应先在隔离环境验证，失败时保留上一版本部署。回退时恢复成套的目录与程序，复核下线权限及用户会话。
 
 会话每次请求复核，界面每 5 秒轮询并在恢复连接时刷新。统一身份冻结优先阻断访问，全部管理者都被冻结时应由统一身份负责人核实并恢复有效身份。
 
@@ -92,7 +116,7 @@ pnpm run test:postgres 使用 PG_TEST_URL 指向隔离测试服务器，测试�
 
 注册凭证用于一次性验证，实名密文与同意版本用于保留注册证明。身份目录只向有权用户投影姓名、手机号和稳定标识。站点策略、会话摘要和安全审计仅用于鉴权、撤权与追责。上述数据均为身份基础设施技术私有数据，不参与经营取数或公共事件。使用既有 bp_auth 存储，未执行 Schema SDK 的 reporting 分类验证。升级前检查既有手机号绑定冲突，冲突须先核实身份，不能按手机号合并授权。保留密钥及备份，按部署版本成套恢复。
 
-联调时按 docs/accounts.md 启动隔离注册服务并启用 BP_SITE_IAM。在同一隔离租户为两站初始化测试管理员。设置 BP_REGISTER_TEST_PORT、BP_TEST_ADMIN、BP_TEST_PASSWORD 与 CHROME_PATH ，仅在一次性测试环境执行以下命令。
+联调时按 docs/accounts.md 启动隔离注册服务并启用 BP_SITE_IAM。在同一隔离租户初始化来源站后，再指定目标站测试管理员。设置 BP_REGISTER_TEST_PORT、BP_TEST_ADMIN、BP_TEST_PASSWORD 与 CHROME_PATH ，仅在一次性测试环境执行以下命令。
 
 ```sh
 node --test --test-concurrency=1 test/registration-ui.mjs test/registration-sites.mjs

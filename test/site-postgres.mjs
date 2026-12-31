@@ -44,8 +44,14 @@ try {
       if (process.argv.includes('--ui')) run(['test/account-ui-fixture.mjs'], '1')
       else {
         run(['--test', 'test/iam-upgrade.mjs'], '1')
+        run(
+          ['--test', '--test-concurrency=1', 'test/iam-designation.mjs', 'test/registration-sms.mjs'],
+          '1',
+        )
         run(['--test', 'apps/api/build/test/accounts.test.js'], '0')
         run(['--test', 'test/public-commands.mjs', 'test/personal-access.mjs'], '0')
+        // The personal portal must also work when admin sites have independent sessions.
+        run(['--test', 'test/personal-access.mjs'], '1')
         run(
           [
             '--test',

@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>个人用户注册 · 公务云</title>
-    <link rel="stylesheet" href="/register/main.css" />
-    <script defer src="/account-request.js"></script>
-    <script defer src="/register/main.js"></script>
+    <link rel="stylesheet" href="./main.css" />
+    <script defer src="../account-request.js"></script>
+    <script defer src="./main.js"></script>
   </head>
   <body>
     <header>
@@ -24,7 +24,7 @@
       <aside>
         <h2>注册说明</h2>
         <p>手机号将作为统一账号的登录名。</p>
-        <p>本次测试不发送短信，验证码为 666666。</p>
+        <p>仅供隔离测试。请先模拟发送，再输入测试验证码。</p>
         <p>仅校验证件号码格式，无需上传照片。请使用虚构资料和独立测试密码。</p>
         <svg viewBox="0 0 320 195" aria-hidden="true">
           <defs>
@@ -72,7 +72,7 @@
           <hr />
           <span><i>2</i>填写补充信息</span>
         </div>
-        <form id="personal">
+        <form id="personal" hidden>
           <label
             >真实姓名<input
               id="real"
@@ -99,8 +99,8 @@
                 inputmode="numeric"
                 pattern="[0-9]{6}"
                 maxlength="6"
-                placeholder="请输入 666666"
-              /></div
+                placeholder="请输入 6 位验证码"
+              /><button type="button" id="send">获取验证码</button></div
           ></label>
           <label
             >登录密码

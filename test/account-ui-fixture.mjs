@@ -1,3 +1,4 @@
+import { openService } from './site-designation.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -39,7 +40,8 @@ try {
     ),
   )
   const iam = new SiteAccess(store)
-  for (const site of ['platform', 'product']) assert.equal(await iam.init(site, phone), '已完成')
+  assert.equal(await iam.init('platform', phone), '已完成')
+  await openService(store, tenant, phone, password)
   await installAccounts(app, store, async () => ({ people: [] }))
   const origin = await app.listen({ host: '127.0.0.1', port: 0 })
   const child = spawn(

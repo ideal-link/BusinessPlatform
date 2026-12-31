@@ -101,7 +101,19 @@ test('编辑器会话文件提示单独测账号，路径相似的目录不被�
   const { cwd, write, commit, original } = repo(t)
   write('packages/array-designer/src/account.ts')
   write('packages/database-other/x.ts')
-  const result = reviewContext(original, commit(), cwd)
+  const account = commit()
+  const result = reviewContext(original, account, cwd)
+  let previous = account
+  for (const file of [
+    'packages/array-designer/src/identity/session.ts',
+    'apps/api/src/core/site-bindings.ts',
+    'apps/api/src/core/site-routes.ts',
+  ]) {
+    write(file)
+    const next = commit()
+    assert.equal(reviewContext(previous, next, cwd).verifyAccounts, true, file)
+    previous = next
+  }
   assert.deepEqual(result.direct, ['editor'])
   assert.equal(result.verifyAccounts, true)
   assert.deepEqual(result.maintenance, ['packages/database-other/x.ts'])

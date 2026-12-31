@@ -1,5 +1,5 @@
 // V1.2 walkthrough only. These example actions must never dispatch real business operations.
-import { managementMenus } from '../apps/api/build/src/auth/site-menus.js'
+import { frontendMenu, managementMenus } from '../apps/api/build/src/auth/site-menus.js'
 const menu = (id, label, extra = {}) => ({
   id,
   label,
@@ -7,7 +7,7 @@ const menu = (id, label, extra = {}) => ({
   actions: { view: '查看', edit: '编辑', delete: '删除', ...extra },
 })
 export const walkthrough = {
-  platform: [...managementMenus, menu('frontend', '服务前端管理'), menu('settings', '系统设置')],
+  platform: [...managementMenus, frontendMenu, menu('settings', '系统设置')],
   product: [
     { id: 'home', example: true, label: '首页', actions: { view: '查看' } },
     menu('company', '企业管理', { review: '审核' }),

@@ -1,9 +1,10 @@
 'use strict'
 const el = (id) => document.getElementById(id)
+const siteLabels = { platform: '共效社管理后台', product: '公悟侯管理后台' }
 const labels = {
   admin: '企业管理员',
   'platform-admin': '共效社管理员',
-  'product-admin': '公务侯管理员',
+  'product-admin': '公悟侯管理员',
 }
 let directory, editing, resetting, independentSites
 const text = (id, value) => {
@@ -28,10 +29,18 @@ window.addEventListener('storage', (e) => {
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload()
 })
+function validSession(me) {
+  if (me.demo === true) return true
+  if (typeof me.login !== 'string') return false
+  if (me.mustChange === true) return true
+  if (!Array.isArray(me.roles) || !Array.isArray(me.posts)) return false
+  return me.applications === undefined || (Array.isArray(me.applications) &&
+    me.applications.every(site => typeof site === 'string' && Object.hasOwn(siteLabels, site)))
+}
 async function request(path, body) {
   try {
-    const result = await accountRequest('/auth/' + path, body)
-    if (path === 'me' && !result.demo && typeof result.login !== 'string')
+    const result = await accountRequest(new URL('./auth/' + path, location.href).pathname, body)
+    if (path === 'me' && !validSession(result))
       throw Error('暂时无法验证，请稍后重试')
     if (path === 'personal' && body.action === 'recover' && result.reset !== true)
       throw Object.assign(Error('暂时无法确认重置结果'), { uncertain: true })
@@ -113,7 +122,7 @@ async function openAccount() {
     return
   }
   if (me.demo) {
-    location.replace('/')
+    location.replace(new URL('./', location.href).pathname)
     return
   }
   text('who', me.login)
@@ -137,30 +146,30 @@ async function openAccount() {
       (target === 'platform' || target === 'product') &&
       /^[A-Za-z0-9_-]{43}$/.test(challenge || '')
     ) {
-      location.replace('/auth/authorize?' + new URLSearchParams({ target, challenge }))
+      location.replace(new URL('./auth/authorize', location.href).pathname + '?' +
+        new URLSearchParams({ target, challenge }))
       return
     }
   }
   show('home')
-  const has = (role) =>
-    independentSites && role.endsWith('-admin')
-      ? me.applications.includes(role.slice(0, -6))
-      : me.roles.includes(role)
-  const siteLabels = { platform: '共效社管理平台', product: '公务侯管理平台' }
-  if (has('platform-admin')) portal(me.origins?.platform || '/platform/', '共效社管理平台')
-  if (has('product-admin')) portal(me.origins?.product || '/product/', '公务侯管理平台')
-  if (me.personal === true) portal('/?personal', '个人中心')
-  if (has('admin') || me.posts.length) portal('/', '企业工作台')
+  const root = new URL('./', location.href).pathname
+  const roles = me.roles.filter(role => !independentSites || role === 'admin')
+  for (const [site, label] of Object.entries(siteLabels)) {
+    if (independentSites ? me.applications.includes(site) : roles.includes(site + '-admin'))
+      portal(me.origins?.[site] || root + site + '/', label)
+  }
+  if (me.personal === true) portal(root + '?personal', '个人中心')
+  if (roles.includes('admin') || me.posts.length) portal(root, '企业工作台')
   text(
     'roles',
     [
       ...(me.personal === true ? ['个人中心'] : []),
       ...(me.applications || []).map((k) => siteLabels[k]),
-      ...me.roles.map((k) => labels[k]),
+      ...roles.map((k) => labels[k]),
       ...me.posts.map((p) => p.name + ' · ' + p.post),
     ].join('　') || '暂无可用应用，请联系管理员授权或确认企业任职。',
   )
-  if (me.owner) {
+  if (me.owner === true) {
     show('admin')
     await loadUsers()
   }

@@ -40,7 +40,7 @@ pnpm run start:postgres
 
 1. 在一次性 PostgreSQL 库按初始化章节预建 bp_auth。存量测试库先备份，再以应用角色执行 `psql -v ON_ERROR_STOP=1 -f apps/api/account/schema.sql`。脚本可重复运行，新增 registration_grants、registration_profiles 及过期索引。已有账号不回填。部署时保留 apps/api/account 全目录，包括 register 下三个静态文件。
 2. 使用 Node 24 和 pnpm build。为测试租户初始化管理员并按正常流程迁移业务表。BP_TENANT 必须以 check 开头。仅在 NODE_ENV=test、BP_REGISTER_MODE=fixed、未设置 BP_ORIGIN 且 BP_DOCUMENT_KEY 为 Base64 编码的随机 32 字节密钥时开放。密钥由测试环境注入并随测试库保管。用 pnpm run start:postgres 启动。
-3. 从 /account 点击立即注册，输入未用过的虚构大陆手机号、验证码 666666 和 6–20 个字符的测试密码（仅限大写字母、小写字母、数字和 `!@#$%^&*`，至少使用其中两类）。可选护照 TEST00001。验证码不代表手机归属。单进程每 5 分钟每手机号最多 5 次验证，每 IP 最多 60 次。重新验证会替换有效期 10 分钟的一次性凭证。仅存凭证摘要，过期记录在后续验证时清理。
+3. 从 /account 点击立即注册，输入未用过的虚构大陆手机号，先调用 `POST /auth/register/send` 模拟发送，再提交验证码及 6–20 个字符的测试密码（仅限大写字母、小写字母、数字和 `!@#$%^&*`，至少使用其中两类）。可选护照 TEST00001。验证码不代表手机归属。发送后 60 秒内不能重发，5 分钟内有效，成功后或连续 5 次失败后作废。发送状态只保存在当前进程，重启后须重新获取。配置协议时须同时提供 BP_REGISTER_TERMS_URL（HTTPS）和 BP_REGISTER_TERMS_VERSION，缺一则关闭。均未提供时使用隔离测试协议 test-v1。凭证绑定租户、手机号和协议版本，升级前的未用凭证需重新获取。单进程每 5 分钟每手机号最多 5 次验证，每 IP 最多 60 次。重新验证会替换有效期 10 分钟的一次性凭证。仅存凭证摘要，过期记录在后续验证时清理。
 4. 姓名、证件类型和号码组成 JSON，使用 AES-256-GCM 加密。v1 依次保存 12 字节 IV、密文、16 字节标签。附加认证数据为租户、登录名、profile、v1 组成的 JSON 数组。账号表主键约束防止覆盖。资料、同意时间、版本和脱敏审计与开户原子写入。注册成功后浏览器尝试登录个人账号中心。自动登录失败可手动登录。初始无任职、无两站账号和管理权限。
 5. 设置 BP_ACCOUNT_TEST_URL 指向已应用 schema 的一次性库，从仓库根运行 `node --test --test-concurrency=1 test/registration.test.mjs apps/api/build/test/accounts.test.js`。使用本机测试服务端口设置 BP_REGISTER_TEST_PORT，有需要时指定 CHROME_PATH，运行 `node --test test/registration-ui.mjs`。测试会写入随机租户或测试账号，结束后销毁测试库。
 6. 回退时取消 BP_REGISTER_MODE 并重启，确认 /auth/register/config 返回 enabled=false，原有登录可用。可回退应用版本，保留新增表、密钥和账号。正式开放前需替换固定码，落实短信限流、协议、证件处理的授权与保留期限及密钥轮换，完成独立审核。
