@@ -441,7 +441,7 @@ export class SiteStore {
         : []
     if (role && before && affected.length !== v.count) return stale()
     const grants = effective(this.catalog, actor)
-    if (before && (op === 'edit' || (op === 'status' && v.enabled))) {
+    if (before && (op === 'edit' || op === 'assign' || (op === 'status' && v.enabled))) {
       if ('rights' in before) requireScope(grants, before.rights)
       else if (before.role) requireScope(grants, (await this.role(before.role)).rights)
     }

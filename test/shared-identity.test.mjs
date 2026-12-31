@@ -163,7 +163,7 @@ test('受控 GET 挂载只允许指定构建文件，三域访问隔离，旧 PO
     t.after(() => app.close())
     await assert.rejects(installAccountPages(app, false, [], { account: { ...build, assets: [name] } }))
   }
-  const app = fastify()
+  const app = fastify({ routerOptions: { ignoreTrailingSlash: true } })
   t.after(() => app.close())
   const store = { ready: async () => {}, close: async () => {}, session: async () => undefined }
   await installAccounts(app, store, async () => ({}),
@@ -172,6 +172,9 @@ test('受控 GET 挂载只允许指定构建文件，三域访问隔离，旧 PO
   const get = (url, host = 'home.test') => app.inject({ url, headers: { host } })
   const asset = '/identity-assets/account/v1/screen.js'
   assert.match((await get('/account')).body, /test-entry/)
+  const redirect = await get('/account/?target=platform&challenge=a%2Bb')
+  assert.equal(redirect.statusCode, 302)
+  assert.equal(redirect.headers.location, '../account?target=platform&challenge=a%2Bb')
   assert.match((await get(asset)).headers['content-type'], /javascript/)
   assert.equal((await get(asset, 'b.test')).statusCode, 404)
   assert.equal((await get('/account', 'a.test')).headers.location, 'https://home.test/account')

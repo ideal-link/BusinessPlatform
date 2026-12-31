@@ -44,6 +44,7 @@ try {
       if (process.argv.includes('--ui')) run(['test/account-ui-fixture.mjs'], '1')
       else {
         run(['--test', 'test/iam-upgrade.mjs'], '1')
+        for (const mode of ['0', '1']) run(['--test', 'test/site-actions.mjs'], mode)
         run(
           ['--test', '--test-concurrency=1', 'test/iam-designation.mjs', 'test/registration-sms.mjs'],
           '1',

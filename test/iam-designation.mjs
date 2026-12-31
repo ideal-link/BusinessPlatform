@@ -201,6 +201,10 @@ test('指定管理员的授权范围、只读保护、换人撤权、重试及�
     await source('account.assign', { id: prior.me.account, role: assigner.id, version: 1 })
     await source('account.create', { id: c.id, role: id })
     const [higher] = (await source('accounts', { q: c.phone })).rows
+    const policy = (await limited('session')).version
+    await denied('account.assign', { id: higher.id, role: assigner.id, version: higher.version })
+    assert.equal((await limited('session')).version, policy)
+    assert.deepEqual((await source('accounts', { q: c.phone })).rows[0], higher)
     await assert.rejects(
       iam.provision('platform', me.account, (await source('session')).version, ['resource.view']),
       /独立角色/,
@@ -225,7 +229,7 @@ test('指定管理员的授权范围、只读保护、换人撤权、重试及�
       ),
     )
     assert.deepEqual(rejected.rows.map((r) => r.action), [
-      'account.assign.denied', 'account.create.denied', 'account.status.denied',
+      'account.assign.denied', 'account.assign.denied', 'account.create.denied', 'account.status.denied',
       ...Array(3).fill('role.create.denied'), ...Array(3).fill('role.edit.denied'),
       'role.status.denied',
     ])

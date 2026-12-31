@@ -68,6 +68,20 @@ export async function installAccountPages(
     }
   }
   const access = new Map<string, Site | 'enterprise' | 'shared'>()
+  const entries = new Set(pages.values())
+  function serve(url: string, mime: string, body: Buffer) {
+    server.get(url, async (req, res) => {
+      if (req.method === 'GET' && entries.has(url)) {
+        const path = req.url.split('?')[0]
+        // Relative redirects retain the external proxy prefix and browser fragment.
+        if (path.endsWith('/') !== url.endsWith('/')) {
+          const target = url.endsWith('/') ? '.' + url : '..' + url.slice(url.lastIndexOf('/'))
+          return res.redirect(target + req.url.slice(path.length))
+        }
+      }
+      return res.type(mime).send(body)
+    })
+  }
   for (const key of Object.keys(builds)) {
     if (key !== 'account' && key !== 'register' && !adminSites.some(s => s === key))
       throw Error('UNKNOWN_PAGE')
@@ -79,13 +93,13 @@ export async function installAccountPages(
     legacy.delete(route)
     for (const [url, { mime, body }] of files) {
       access.set(url, key === 'account' || key === 'register' ? 'enterprise' : key)
-      server.get(url, async (_, res) => res.type(mime).send(body))
+      serve(url, mime, body)
     }
   }
   for (const [url, file] of legacy) {
     const body = await readFile(resolve(accountDirectory, file))
     const mime = types.get(extname(file))!
-    server.get(url, async (_, res) => res.type(mime).send(body))
+    serve(url, mime, body)
     access.set(url, 'shared')
   }
   return access

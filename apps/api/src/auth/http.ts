@@ -103,10 +103,12 @@ export async function installAccounts(
     '/auth/register',
   ])
   const bindings = siteBindings(adapters.sites)
+  const configuredSites = new Set<Site>()
   const directory = { ...(menus ?? defaultMenus) }
   for (const site of adminSites) {
     const contribution = adapters.sites?.[site]
     if (contribution) {
+      configuredSites.add(site)
       if (menus) throw Error('AMBIGUOUS_SITE_MENUS')
       directory[site] = [...managementMenus, ...contribution.menus]
     }
@@ -250,13 +252,14 @@ export async function installAccounts(
       const s = bindings.owner(path, body.op)
       if (s && path !== '/api' && Object.hasOwn(body, 'op'))
         return res.code(400).send({ error: 'INVALID_BODY' })
-      if (iam) {
-        if (s) {
+      // A configured action list limits both IAM and legacy administrator sessions.
+      if (s && (iam || configuredSites.has(s))) {
+        const right = bindings.right(s, path, body.op, body.input?.op)
+        if (!right) return res.code(403).send({ error: '未登记操作' })
+        if (iam) {
           const app = sites.identify(req)?.app
           if ((app && app !== s) || Object.hasOwn(body, 'actor') || Object.hasOwn(body, 'postId'))
             return res.code(403).send({ error: '无访问权限' })
-          const right = bindings.right(s, path, body.op, body.input?.op)
-          if (!right) return res.code(403).send({ error: '未登记操作' })
           req.body = { ...body, actor: s + '-admin' }
           siteGuards.set(req, async (execute) => {
             try {
@@ -279,10 +282,10 @@ export async function installAccounts(
           })
           return
         }
-        if (path === '/api') {
-          const user = await store.session(token(req))
-          if (user) current.set(req, user)
-        }
+      }
+      if (iam && path === '/api') {
+        const user = await store.session(token(req))
+        if (user) current.set(req, user)
       }
       const user = current.get(req)
       if (!user || user.must_change) return res.code(401).send({ error: '请登录' })

@@ -60,14 +60,14 @@ const adapters = {
 
 示例只允许目录读取和授权。启用时按完整业务清单声明其他操作。账号和角色菜单由 identity 提供，不重复声明。未提供适配的站点沿用原目录。旧 POST /api 与独立路径共同使用公开路由表，资源写动作只允许已登记且与原权限一致的映射。错站、重复、缺失、读写类型冲突或权限替换应拒绝配置。适配配置仅由受信任的服务装配层提供，不对外暴露注册 API。
 
-服务端在 `core/site-routes.ts` 对接模块公开路由，在 `core/site-bindings.ts` 校验并保存启动时的权限映射。显式配置的站点须声明读写两条操作，写动作集合不能为空，且各项权限均须在该站菜单出现。未声明的写动作保持拒绝。未配置 designation 时沿用 V4 的部署名单，空名单无人可指定。自定义 designation 必须同时提供 relation、acceptedSources 和 policy，缺项即拒绝装配。业务策略只能在部署名单内收窄。
+服务端在 `core/site-routes.ts` 对接模块公开路由，在 `core/site-bindings.ts` 校验并保存启动时的权限映射。显式配置的站点须声明读写两条操作，写动作集合不能为空，且各项权限均须在该站菜单出现。显式配置的动作清单在两种 BP_SITE_IAM 模式下都生效。未登记的动作返回 403，资源版本和业务事件不变。已登记的动作仍需通过原有身份检查，开启 IAM 时还要具备对应的站点权限。未配置 designation 时沿用 V4 的部署名单，空名单无人可指定。自定义 designation 必须同时提供 relation、acceptedSources 和 policy，缺项即拒绝装配。业务策略只能在部署名单内收窄。
 
-pages 键 account、register 和两个后台标识分别对应 GET /account、/register/、/iam/{site}。每项只替换一个已启用的 GET。资源按 /identity-assets/{键}/{版本}/{相对资源名} 精确挂载，应用构建时写入对应 URL 并考虑反向代理前缀。构建根必须为独立可信产物目录，assets 只列匿名所需文件。服务端按后缀设置 MIME，拒绝上级路径、跨根符号链接和未知类型。旧版静态资源仍可用于回退。注册关闭时不挂新注册页，IAM 关闭时不挂后台页。原有 /?personal 和资源工作台的访问限制保持独立。
+pages 键 account、register 和两个后台标识分别对应 GET /account、/register/、/iam/{site}。每项只替换一个已启用的 GET。新旧页面仅在 GET 入口尾斜杠不匹配时使用相对重定向，保留代理前缀、单点查询参数及浏览器扫码片段。资源按 /identity-assets/{键}/{版本}/{相对资源名} 精确挂载，应用构建时写入对应 URL 并考虑反向代理前缀。构建根必须为独立可信产物目录，assets 只列匿名所需文件。服务端按后缀设置 MIME，拒绝上级路径、跨根符号链接和未知类型。旧版静态资源仍可用于回退。注册关闭时不挂新注册页，IAM 关闭时不挂后台页。原有 /?personal 和资源工作台的访问限制保持独立。
 
 ## 授权与恢复
 
-原有初始六权只覆盖账号和角色管理。普通角色不能给自己或他人追加未持有权限。新增资源权限使用[站点授权说明](site-iam.md)中的受控部署命令。旧数据不自动扩权。V4 增量迁移与旧 GET 的回退分开执行。
+原有初始六权只覆盖账号和角色管理。普通角色不能给自己或他人追加未持有权限。改派账号时，原角色和目标角色的权限均须在操作者授权范围内。超范围返回 403，保留原角色关联及账号、策略版本并记录拒绝审计。新增资源权限使用[站点授权说明](site-iam.md)中的受控部署命令。旧数据不自动扩权。V4 增量迁移与旧 GET 的回退分开执行。
 
 按站点先验证实际产物、三域和同源模式、代理前缀、新旧 API、换号、超时、撤权、重放和未授权直调。检查脚本及样式的响应类型，避免登录页 200 被误认成资源。回退页面时撤下对应 pages 配置并恢复匹配资源，保留身份策略、会话撤销和审计。禁止通过关闭 IAM 恢复旧授权。权限策略回退需先审核存量授权和上线版本。合并前检查受保护模块审批、同一提交的三项 CI 及独立账号回归。
 
-验证入口为 pnpm run check、pnpm test、隔离库 pnpm run test:postgres 和带浏览器的 pnpm run test:ui:postgres。test/shared-identity.test.mjs 使用模拟请求、服务端渲染与真实 Fastify 注入。三端页面上线仍需实际构建的浏览器验收。
+验证入口为 pnpm run check、pnpm test、隔离库 pnpm run test:postgres 和带浏览器的 pnpm run test:ui:postgres。test/shared-identity.test.mjs 使用模拟请求、服务端渲染与真实 Fastify 注入。隔离库用例 test/site-actions.mjs 覆盖两种身份模式及两条 API 入口，test/iam-designation.mjs 核对双向改派拒绝。浏览器用例 test/account-paths.mjs 通过 startServer 验证根路径与代理前缀下的页面地址和资源类型。三端页面上线仍需实际构建的浏览器验收。
